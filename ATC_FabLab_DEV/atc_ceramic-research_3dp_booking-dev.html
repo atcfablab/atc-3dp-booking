@@ -429,7 +429,7 @@
         .modal-card {
             background: #ffffff;
             border-radius: 20px;
-            max-width: 500px;
+            max-width: 540px;
             width: 100%;
             padding: 26px;
             box-shadow: 0 20px 45px rgba(0,0,0,0.2);
@@ -462,7 +462,8 @@
             display: flex;
             gap: 10px;
             flex-wrap: wrap;
-            justify-content: flex-end;
+            justify-content: space-between;
+            align-items: center;
         }
     </style>
 </head>
@@ -604,18 +605,20 @@
         </div>
     </div>
 
-    <!-- Clay Prep Priority Accept/Reject Modal (Super9 only) -->
+    <!-- Clay Prep Priority Modal (Super9 only; no "Keep Locked" option) -->
     <div id="prep-priority-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="prep-modal-title">
         <div class="modal-card">
             <h3 id="prep-modal-title">Clay Prep Priority Print Slots</h3>
             <p id="prep-modal-desc">
-                You have a Clay Prep booking on this date. Would you like to accept priority for the next two Print slots, or reject them so the rest of the class can book them early?
+                Choose how many of the following Print slots you want to claim with your Clay Prep booking.
             </p>
-            <div id="prep-modal-slots" class="modal-slots-box">Loading reserved Print slots...</div>
+            <div id="prep-modal-slots" class="modal-slots-box">Loading Print slots...</div>
             <div class="modal-actions">
-                <button type="button" class="danger-btn" onclick="respondToPrepPriority('reject')">Reject &amp; Open to Class</button>
-                <button type="button" class="secondary-btn" onclick="closePrepModal()">Decide Later</button>
-                <button type="button" class="submit-btn" style="width:auto; margin:0; padding:10px 18px;" onclick="respondToPrepPriority('accept')">Accept Priority Slots</button>
+                <button type="button" id="prep-reject-btn" class="danger-btn" onclick="respondToPrepPriority('reject')">None / Open to Class</button>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="button" id="prep-accept-first-btn" class="secondary-btn" onclick="respondToPrepPriority('accept_first')">1st Print Only</button>
+                    <button type="button" id="prep-accept-both-btn" class="submit-btn" style="width:auto; margin:0; padding:10px 16px;" onclick="respondToPrepPriority('accept_both')">Both Print Slots</button>
+                </div>
             </div>
         </div>
     </div>
@@ -643,6 +646,7 @@
         let activeBookings = [];
         let selectedSlots = new Set();
         let pendingPrepModalContext = null;
+        let pendingPreBookDecline = null; // { dateStr, slots }
         const dismissedModalKeys = new Set();
 
         document.addEventListener("DOMContentLoaded", () => {
@@ -653,7 +657,7 @@
             const slotsHint = document.getElementById("slots-hint");
             if (slotsHint) {
                 slotsHint.innerText = IS_SUPER9
-                    ? "Clay Prep bookings unlock priority for the next two Print slots on that date; those slots remain locked until Clay Prep is booked or declined."
+                    ? "Clay Prep bookings require 1 group member (pairs) and unlock priority for the next two Print slots; slots stay locked until Clay Prep is booked or declined."
                     : "Select one or more available time slots for SCARA.";
             }
 
@@ -815,6 +819,7 @@
         // ==========================================
         function onDateOrPrinterChange() {
             selectedSlots.clear();
+            pendingPreBookDecline = null;
             hideFeedback("slots");
             renderSlotsForSelectedDate();
             maybeOpenPrepPriorityModal();
@@ -827,6 +832,26 @@
 
         function extractEmails(text) {
             return ((text || "").toString().toLowerCase().match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || []);
+        }
+
+        function isClayPrepSelected() {
+            if (!IS_SUPER9) return false;
+            return Array.from(selectedSlots).some(slotName => {
+                const cfgSlot = (labConfig.schedule || []).find(s =>
+                    s.printer === "Super9" && s.slot === slotName
+                );
+                return cfgSlot && (cfgSlot.type || "").toLowerCase().includes("prep");
+            });
+        }
+
+        function getFollowingPrintSlots(daySlots, prepSlotName) {
+            const prepIdx = daySlots.findIndex(s => s.slot === prepSlotName);
+            if (prepIdx === -1) return [];
+            return daySlots
+                .slice(prepIdx + 1)
+                .filter(s => !(s.type || "").toLowerCase().includes("prep"))
+                .slice(0, 2)
+                .map(s => s.slot);
         }
 
         function getClayPrepPriorityState(dateStr, daySlots) {
@@ -851,16 +876,13 @@
 
                 if (prepBookings.length === 0) return;
 
-                const prepIdx = daySlots.findIndex(s => s.slot === prepSlot.slot);
-                const followingPrintSlots = daySlots
-                    .slice(prepIdx + 1)
-                    .filter(s => !(s.type || "").toLowerCase().includes("prep"))
-                    .slice(0, 2);
+                const followingPrintSlots = getFollowingPrintSlots(daySlots, prepSlot.slot)
+                    .map(slotName => ({ slot: slotName }));
 
                 prepBookings.forEach(b => {
                     const notes = (b.notes || "").toString();
                     const isDeclined = notes.includes("[PREP_PRIORITY_DECLINED]");
-                    const isAccepted = notes.includes("[PREP_PRIORITY_ACCEPTED]");
+                    const isAccepted = notes.includes("[PREP_PRIORITY_ACCEPTED");
                     matchingPrepBookings.push({ booking: b, prepSlot, followingPrintSlots, isDeclined, isAccepted });
 
                     if (!isDeclined) {
@@ -873,12 +895,8 @@
 
             const hasAnyPrepBooking = matchingPrepBookings.length > 0;
             if (!hasAnyPrepBooking && prepSlots.length > 0) {
-                const firstPrepIdx = daySlots.findIndex(s => (s.type || "").toLowerCase().includes("clay prep"));
-                daySlots
-                    .slice(firstPrepIdx + 1)
-                    .filter(s => !(s.type || "").toLowerCase().includes("prep"))
-                    .slice(0, 2)
-                    .forEach(ps => unbookedLockedPrintSlots.add(ps.slot));
+                getFollowingPrintSlots(daySlots, prepSlots[0].slot)
+                    .forEach(slotName => unbookedLockedPrintSlots.add(slotName));
             }
 
             return {
@@ -887,6 +905,30 @@
                 eligibleEmails,
                 matchingPrepBookings
             };
+        }
+
+        function openPreBookPrepModal(dateStr, prepSlotName, daySlots) {
+            const following = getFollowingPrintSlots(daySlots, prepSlotName);
+            if (!following.length) return;
+
+            pendingPrepModalContext = {
+                mode: "prebook",
+                modalKey: `prebook_${dateStr}_${prepSlotName}`,
+                dateStr,
+                prepSlotName,
+                slots: following
+            };
+
+            document.getElementById("prep-modal-title").innerText = "Clay Prep Priority Print Slots";
+            document.getElementById("prep-modal-desc").innerText =
+                `You selected Clay Prep (${prepSlotName}) on ${dateStr}. Add the first following Print slot, both, or choose None to release priority to the class.`;
+            document.getElementById("prep-modal-slots").innerText =
+                `Following Print Slots: ${following.map((slot, i) => `${i === 0 ? "1st" : "2nd"}: ${slot}`).join(" · ")}`;
+            document.getElementById("prep-reject-btn").innerText = "None / Open to Class";
+            document.getElementById("prep-accept-first-btn").style.display = "inline-block";
+            document.getElementById("prep-accept-first-btn").innerText = `1st Only (${following[0]})`;
+            document.getElementById("prep-accept-both-btn").innerText = following.length > 1 ? "Both Print Slots" : "Add Print Slot";
+            document.getElementById("prep-priority-modal").classList.add("open");
         }
 
         function maybeOpenPrepPriorityModal(forceShow = false, overrideEmail = "") {
@@ -922,66 +964,122 @@
             const modalKey = `${candidate.booking.id}_${dateStr}_${activeEmail}`;
             if (!forceShow && dismissedModalKeys.has(modalKey)) return;
 
+            const slots = candidate.followingPrintSlots.map(s => s.slot);
             pendingPrepModalContext = {
+                mode: "postbook",
                 modalKey,
                 bookingId: candidate.booking.id,
+                bookingName: candidate.booking.name || "Student",
+                bookingEmail: candidate.booking.email || activeEmail,
+                bookingGroup: candidate.booking.group || "",
                 dateStr,
                 email: activeEmail,
-                slots: candidate.followingPrintSlots.map(s => s.slot)
+                slots
             };
 
+            document.getElementById("prep-modal-title").innerText = "Confirm Clay Prep Priority Print Slots";
             document.getElementById("prep-modal-desc").innerText =
-                `You (${activeEmail}) are listed on a Clay Prep booking for Super9 on ${dateStr}. Accept priority to hold/select the next two Print slots, or reject them so the rest of the class can book them early.`;
+                `Your Clay Prep booking on ${dateStr} is saved. Accept the first Print slot, both, or reject to open them to the class. Accepted slots are booked onto the dashboard and calendar.`;
             document.getElementById("prep-modal-slots").innerText =
-                `Reserved Print Slots: ${pendingPrepModalContext.slots.join(" · ")}`;
+                `Following Print Slots: ${slots.map((slot, i) => `${i === 0 ? "1st" : "2nd"}: ${slot}`).join(" · ")}`;
+            document.getElementById("prep-reject-btn").innerText = "Reject & Open to Class";
+            document.getElementById("prep-accept-first-btn").style.display = "inline-block";
+            document.getElementById("prep-accept-first-btn").innerText = `1st Only (${slots[0]})`;
+            document.getElementById("prep-accept-both-btn").innerText = slots.length > 1 ? "Book Both Slots" : "Book Print Slot";
             document.getElementById("prep-priority-modal").classList.add("open");
-        }
-
-        function closePrepModal() {
-            if (pendingPrepModalContext) {
-                dismissedModalKeys.add(pendingPrepModalContext.modalKey);
-            }
-            pendingPrepModalContext = null;
-            document.getElementById("prep-priority-modal").classList.remove("open");
         }
 
         async function respondToPrepPriority(decision) {
             if (!pendingPrepModalContext) return;
             const ctx = pendingPrepModalContext;
 
-            if (decision === "accept") {
-                ctx.slots.forEach(slotName => selectedSlots.add(slotName));
+            const chosenSlots = decision === "accept_first"
+                ? ctx.slots.slice(0, 1)
+                : decision === "accept_both"
+                    ? ctx.slots.slice(0, 2)
+                    : [];
+
+            // Pre-book flow: add chosen slots to selection, or release priority if None/reject
+            if (ctx.mode === "prebook") {
+                ctx.slots.forEach(s => selectedSlots.delete(s));
+
+                if (decision === "accept_first" || decision === "accept_both") {
+                    pendingPreBookDecline = null;
+                    chosenSlots.forEach(s => selectedSlots.add(s));
+                    showFeedback("slots", "success", `Added ${chosenSlots.join(", ")} to your booking. Click Confirm Booking to save.`);
+                } else {
+                    pendingPreBookDecline = { dateStr: ctx.dateStr, slots: ctx.slots };
+                    showFeedback("slots", "success", "No Print slots added — priority will be released to the class when you confirm.");
+                }
+
                 dismissedModalKeys.add(ctx.modalKey);
-                document.getElementById("prep-priority-modal").classList.remove("open");
                 pendingPrepModalContext = null;
+                document.getElementById("prep-priority-modal").classList.remove("open");
                 renderSlotsForSelectedDate();
-                showFeedback("slots", "success", `Priority accepted: ${ctx.slots.join(", ")} selected for your booking.`);
                 return;
             }
 
+            // Post-book flow: persist decision & create real Bookings/Calendar rows when accepted
             try {
-                const res = await fetch(SCRIPT_URL, {
+                if (decision === "reject") {
+                    const res = await fetch(SCRIPT_URL, {
+                        method: "POST",
+                        body: JSON.stringify({
+                            action: "setPrepPriority",
+                            id: ctx.bookingId,
+                            email: ctx.email,
+                            decision: "declined"
+                        })
+                    });
+                    const result = await res.json();
+                    if (result.status !== "success") {
+                        showFeedback("lookup", "error", result.message || "Could not release Clay Prep priority.");
+                        return;
+                    }
+                    dismissedModalKeys.add(ctx.modalKey);
+                    pendingPrepModalContext = null;
+                    document.getElementById("prep-priority-modal").classList.remove("open");
+                    await initBookingPage();
+                    showFeedback("lookup", "success", `Clay Prep priority released. ${ctx.slots.join(", ")} are now open to the class.`);
+                    return;
+                }
+
+                const bookRes = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "book",
+                        printer: "Super9",
+                        date: ctx.dateStr,
+                        time: chosenSlots.join(", "),
+                        name: ctx.bookingName,
+                        email: ctx.bookingEmail,
+                        group: ctx.bookingGroup
+                    })
+                });
+                const bookResult = await bookRes.json();
+                if (bookResult.status !== "success") {
+                    showFeedback("booking", "error", bookResult.message || "Could not book selected Print slot(s).");
+                    return;
+                }
+
+                await fetch(SCRIPT_URL, {
                     method: "POST",
                     body: JSON.stringify({
                         action: "setPrepPriority",
                         id: ctx.bookingId,
                         email: ctx.email,
-                        decision: "declined"
+                        decision: decision === "accept_first" ? "accepted_first" : "accepted_both"
                     })
                 });
-                const result = await res.json();
-                if (result.status !== "success") {
-                    showFeedback("lookup", "error", result.message || "Could not release Clay Prep priority.");
-                    return;
-                }
+
                 dismissedModalKeys.add(ctx.modalKey);
-                document.getElementById("prep-priority-modal").classList.remove("open");
                 pendingPrepModalContext = null;
+                document.getElementById("prep-priority-modal").classList.remove("open");
                 await initBookingPage();
-                showFeedback("lookup", "success", `Clay Prep priority released. ${ctx.slots.join(", ")} are now open to the class.`);
+                showFeedback("booking", "success", `Booked ${chosenSlots.join(", ")} on ${ctx.dateStr} (added to dashboard & calendar).`);
             } catch (err) {
                 console.error(err);
-                showFeedback("lookup", "error", "Network error while releasing Clay Prep priority.");
+                showFeedback("booking", "error", "Network error while updating Clay Prep priority slots.");
             }
         }
 
@@ -1023,12 +1121,14 @@
 
             if (!dateStr) {
                 container.innerHTML = `<div class="field-hint">Select a date to load available slots.</div>`;
+                applyPrinterGroupRequirements();
                 return;
             }
 
             const dateObj = new Date(dateStr + "T00:00:00");
             if (isNaN(dateObj.getTime())) {
                 container.innerHTML = `<div class="field-hint">Invalid date selected.</div>`;
+                applyPrinterGroupRequirements();
                 return;
             }
 
@@ -1044,6 +1144,7 @@
                 closureBanner.innerText = `Closed on ${dateStr} (${SELECTED_PRINTER}): ${reasons}`;
                 closureBanner.style.display = "block";
                 container.innerHTML = `<div class="field-hint">No slots available due to lab closure.</div>`;
+                applyPrinterGroupRequirements();
                 return;
             }
 
@@ -1051,6 +1152,7 @@
                 closureBanner.innerText = `${SELECTED_PRINTER} is not scheduled to open on ${dayName}s (${dateStr}).`;
                 closureBanner.style.display = "block";
                 container.innerHTML = `<div class="field-hint">Choose an open day for ${SELECTED_PRINTER}.</div>`;
+                applyPrinterGroupRequirements();
                 return;
             }
 
@@ -1068,6 +1170,7 @@
 
             if (!daySlots.length) {
                 container.innerHTML = `<div class="field-hint">No active time slots configured for ${SELECTED_PRINTER} on ${dayName}.</div>`;
+                applyPrinterGroupRequirements();
                 return;
             }
 
@@ -1114,14 +1217,27 @@
                 if (!isDisabled) {
                     card.onclick = () => {
                         hideFeedback("slots");
-                        if (selectedSlots.has(s.slot)) selectedSlots.delete(s.slot);
-                        else selectedSlots.add(s.slot);
+                        const wasSelected = selectedSlots.has(s.slot);
+                        if (wasSelected) {
+                            selectedSlots.delete(s.slot);
+                            renderSlotsForSelectedDate();
+                            return;
+                        }
+
+                        selectedSlots.add(s.slot);
                         renderSlotsForSelectedDate();
+
+                        const isPrepSlot = IS_SUPER9 && (s.type || "").toLowerCase().includes("prep");
+                        if (isPrepSlot) {
+                            openPreBookPrepModal(dateStr, s.slot, daySlots);
+                        }
                     };
                 }
 
                 container.appendChild(card);
             });
+
+            applyPrinterGroupRequirements();
         }
 
         // ==========================================
@@ -1129,10 +1245,42 @@
         // ==========================================
         function applyPrinterGroupRequirements() {
             const isScara = SELECTED_PRINTER === "SCARA";
+            const isClayPrepPair = isClayPrepSelected();
+
             const labelEl = document.getElementById("group-section-label");
             const hintEl = document.getElementById("group-section-hint");
             const toggleLabel1 = document.getElementById("member-toggle-label-1");
             const cb1 = document.getElementById("add-member-1");
+            const block2 = document.getElementById("member-block-2");
+            const block3 = document.getElementById("member-block-3");
+
+            if (isClayPrepPair) {
+                if (labelEl) labelEl.innerText = "Group Members (Required — Exactly 1 for Clay Prep)";
+                if (hintEl) hintEl.innerText = "Clay Prep requires working in pairs: add exactly 1 group member (2 students total).";
+                if (toggleLabel1) toggleLabel1.innerText = "Group Member 1 (Required for Clay Prep)";
+
+                [2, 3].forEach(i => {
+                    const cb = document.getElementById(`add-member-${i}`);
+                    const fields = document.getElementById(`member-fields-${i}`);
+                    const nameInput = document.getElementById(`member-name-${i}`);
+                    const emailInput = document.getElementById(`member-email-${i}`);
+                    const block = document.getElementById(`member-block-${i}`);
+                    if (cb) cb.checked = false;
+                    if (fields) fields.classList.remove("open");
+                    if (nameInput) nameInput.value = "";
+                    if (emailInput) emailInput.value = "";
+                    if (block) block.style.display = "none";
+                });
+
+                if (cb1) {
+                    cb1.checked = true;
+                    cb1.disabled = true;
+                    document.getElementById("member-fields-1")?.classList.add("open");
+                }
+                return;
+            }
+
+            if (cb1) cb1.disabled = false;
 
             if (labelEl) {
                 labelEl.innerText = isScara
@@ -1156,6 +1304,13 @@
                 cb1.checked = true;
                 toggleGroupMember(1);
             }
+
+            if (block2 && !document.getElementById("add-member-1")?.checked) {
+                block2.style.display = "none";
+            }
+            if (block3 && !document.getElementById("add-member-2")?.checked) {
+                block3.style.display = "none";
+            }
         }
 
         function toggleGroupMember(index) {
@@ -1164,6 +1319,12 @@
             const nameInput = document.getElementById(`member-name-${index}`);
             const emailInput = document.getElementById(`member-email-${index}`);
             let checked = Boolean(checkbox && checkbox.checked);
+
+            if (index === 1 && isClayPrepSelected() && !checked) {
+                checkbox.checked = true;
+                checked = true;
+                showFeedback("booking", "error", "Clay Prep bookings require exactly 1 group member (2 students total).");
+            }
 
             if (index === 1 && SELECTED_PRINTER === "SCARA" && !checked) {
                 checkbox.checked = true;
@@ -1190,7 +1351,7 @@
                     if (nextEmail) nextEmail.value = "";
                     if (nextBlock) nextBlock.style.display = "none";
                 }
-            } else if (index < MAX_GROUP_MEMBERS) {
+            } else if (index < MAX_GROUP_MEMBERS && !isClayPrepSelected()) {
                 const nextBlock = document.getElementById(`member-block-${index + 1}`);
                 if (nextBlock) nextBlock.style.display = "block";
             }
@@ -1204,7 +1365,10 @@
                 const nameInput = document.getElementById(`member-name-${i}`);
                 const emailInput = document.getElementById(`member-email-${i}`);
 
-                if (cb) cb.checked = false;
+                if (cb) {
+                    cb.checked = false;
+                    cb.disabled = false;
+                }
                 if (fields) fields.classList.remove("open");
                 if (nameInput) nameInput.value = "";
                 if (emailInput) emailInput.value = "";
@@ -1214,10 +1378,15 @@
         }
 
         function collectAndValidateGroupMembers() {
+            const isClayPrepPair = isClayPrepSelected();
             const checkedIndices = [];
             for (let i = 1; i <= MAX_GROUP_MEMBERS; i++) {
                 const cb = document.getElementById(`add-member-${i}`);
                 if (cb && cb.checked) checkedIndices.push(i);
+            }
+
+            if (isClayPrepPair && checkedIndices.length !== 1) {
+                return { error: "Clay Prep bookings require exactly 1 group member (2 students total)." };
             }
 
             if (SELECTED_PRINTER === "SCARA" && checkedIndices.length === 0) {
@@ -1244,105 +1413,125 @@
             return { groupString: entries.join(", ") };
         }
 
-async function submitBooking(event) {
-    event.preventDefault();
-    hideFeedback("booking");
-    hideFeedback("slots");
+        async function submitBooking(event) {
+            event.preventDefault();
+            hideFeedback("booking");
+            hideFeedback("slots");
 
-    if (!isPrinterOnline()) {
-        showFeedback("booking", "error", `${SELECTED_PRINTER} is currently Offline.`);
-        return;
-    }
-
-    const ackCheckbox = document.getElementById("ack-rules");
-    if (ackCheckbox && !ackCheckbox.checked) {
-        showFeedback("booking", "error", "Please confirm you have read the current lab guidelines before booking.");
-        return;
-    }
-
-    const date = document.getElementById("booking-date").value;
-    const name = document.getElementById("student-name").value.trim();
-    const nameParts = name.split(/\s+/).filter(part => part.length > 0);
-    if (nameParts.length < 2) {
-        showFeedback("booking", "error", "Please enter both your first and last name (e.g., Jane Doe).");
-        return;
-    }
-
-    const email = document.getElementById("student-email").value.trim().toLowerCase();
-    if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(email)) {
-        showFeedback("booking", "error", "Please enter a valid @uark.edu email address.");
-        return;
-    }
-
-    const groupResult = collectAndValidateGroupMembers();
-    if (groupResult.error) {
-        showFeedback("booking", "error", groupResult.error);
-        return;
-    }
-    const group = groupResult.groupString;
-
-    if (!date) {
-        showFeedback("slots", "error", "Please choose a booking date.");
-        return;
-    }
-
-    if (selectedSlots.size === 0) {
-        showFeedback("slots", "error", "Please select at least one available time slot.");
-        return;
-    }
-
-    const submittedSlots = Array.from(selectedSlots);
-    const bookedClayPrep = IS_SUPER9 && submittedSlots.some(slotName => {
-        const cfgSlot = (labConfig.schedule || []).find(s =>
-            s.printer === "Super9" && s.slot === slotName
-        );
-        return cfgSlot && (cfgSlot.type || "").toLowerCase().includes("prep");
-    });
-
-    const submitBtn = document.getElementById("submit-btn");
-    submitBtn.disabled = true;
-    submitBtn.innerText = "Submitting...";
-
-    try {
-        const payload = {
-            action: "book",
-            printer: SELECTED_PRINTER,
-            date,
-            time: submittedSlots.join(", "),
-            name,
-            email,
-            group
-        };
-
-        const res = await fetch(SCRIPT_URL, {
-            method: "POST",
-            body: JSON.stringify(payload)
-        });
-        const result = await res.json();
-
-        if (result.status === "success") {
-            showFeedback("booking", "success", `Confirmed ${SELECTED_PRINTER} booking on ${date} (${payload.time}) for ${name}.`);
-            selectedSlots.clear();
-            document.getElementById("booking-form").reset();
-            document.getElementById("booking-date").value = date;
-            document.getElementById("cancel-email").value = email;
-            resetGroupMembersUI();
-            await initBookingPage();
-
-            if (bookedClayPrep) {
-                maybeOpenPrepPriorityModal(true, email);
+            if (!isPrinterOnline()) {
+                showFeedback("booking", "error", `${SELECTED_PRINTER} is currently Offline.`);
+                return;
             }
-        } else {
-            showFeedback("booking", "error", result.message || "Could not complete booking.");
+
+            const ackCheckbox = document.getElementById("ack-rules");
+            if (ackCheckbox && !ackCheckbox.checked) {
+                showFeedback("booking", "error", "Please confirm you have read the current lab guidelines before booking.");
+                return;
+            }
+
+            const date = document.getElementById("booking-date").value;
+            const name = document.getElementById("student-name").value.trim();
+            const nameParts = name.split(/\s+/).filter(part => part.length > 0);
+            if (nameParts.length < 2) {
+                showFeedback("booking", "error", "Please enter both your first and last name (e.g., Jane Doe).");
+                return;
+            }
+
+            const email = document.getElementById("student-email").value.trim().toLowerCase();
+            if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(email)) {
+                showFeedback("booking", "error", "Please enter a valid @uark.edu email address.");
+                return;
+            }
+
+            const groupResult = collectAndValidateGroupMembers();
+            if (groupResult.error) {
+                showFeedback("booking", "error", groupResult.error);
+                return;
+            }
+            const group = groupResult.groupString;
+
+            if (!date) {
+                showFeedback("slots", "error", "Please choose a booking date.");
+                return;
+            }
+
+            if (selectedSlots.size === 0) {
+                showFeedback("slots", "error", "Please select at least one available time slot.");
+                return;
+            }
+
+            const submittedSlots = Array.from(selectedSlots);
+            const bookedClayPrep = IS_SUPER9 && submittedSlots.some(slotName => {
+                const cfgSlot = (labConfig.schedule || []).find(s =>
+                    s.printer === "Super9" && s.slot === slotName
+                );
+                return cfgSlot && (cfgSlot.type || "").toLowerCase().includes("prep");
+            });
+
+            const submitBtn = document.getElementById("submit-btn");
+            submitBtn.disabled = true;
+            submitBtn.innerText = "Submitting...";
+
+            try {
+                const payload = {
+                    action: "book",
+                    printer: SELECTED_PRINTER,
+                    date,
+                    time: submittedSlots.join(", "),
+                    name,
+                    email,
+                    group
+                };
+
+                const res = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+
+                if (result.status === "success") {
+                    showFeedback("booking", "success", `Confirmed ${SELECTED_PRINTER} booking on ${date} (${payload.time}) for ${name}.`);
+                    selectedSlots.clear();
+                    document.getElementById("booking-form").reset();
+                    document.getElementById("booking-date").value = date;
+                    document.getElementById("cancel-email").value = email;
+                    resetGroupMembersUI();
+                    await initBookingPage();
+
+                    if (pendingPreBookDecline && pendingPreBookDecline.dateStr === date) {
+                        const createdPrep = activeBookings.find(b =>
+                            (b.printer || "").trim() === "Super9" &&
+                            (b.date || "").toString().replace(/'/g, "").trim() === date &&
+                            (b.email || "").toString().trim().toLowerCase() === email &&
+                            submittedSlots.some(slotName => (b.time || "").includes(slotName))
+                        );
+                        if (createdPrep) {
+                            await fetch(SCRIPT_URL, {
+                                method: "POST",
+                                body: JSON.stringify({
+                                    action: "setPrepPriority",
+                                    id: createdPrep.id,
+                                    email,
+                                    decision: "declined"
+                                })
+                            });
+                            await initBookingPage();
+                        }
+                        pendingPreBookDecline = null;
+                    } else if (bookedClayPrep) {
+                        maybeOpenPrepPriorityModal(true, email);
+                    }
+                } else {
+                    showFeedback("booking", "error", result.message || "Could not complete booking.");
+                }
+            } catch (err) {
+                console.error(err);
+                showFeedback("booking", "error", "Network error while submitting booking.");
+            } finally {
+                submitBtn.disabled = !isPrinterOnline();
+                submitBtn.innerText = "Confirm Booking";
+            }
         }
-    } catch (err) {
-        console.error(err);
-        showFeedback("booking", "error", "Network error while submitting booking.");
-    } finally {
-        submitBtn.disabled = !isPrinterOnline();
-        submitBtn.innerText = "Confirm Booking";
-    }
-}
 
         // ==========================================
         // 6. LOOKUP & TEAMMATE-AUTHORIZED CANCEL
@@ -1373,7 +1562,11 @@ async function submitBooking(event) {
                 const groupLine = b.group
                     ? `<div class="lookup-item-meta">Group: ${b.group}</div>`
                     : "";
-                const isClayPrep = (b.printer || "").trim() === "Super9" && (b.time || "").toLowerCase().includes("clay prep");
+                const isClayPrep = (b.printer || "").trim() === "Super9" && (labConfig.schedule || []).some(s =>
+                    s.printer === "Super9" &&
+                    (s.type || "").toLowerCase().includes("prep") &&
+                    (b.time || "").includes(s.slot)
+                );
                 const isDeclined = (b.notes || "").includes("[PREP_PRIORITY_DECLINED]");
                 const priorityBtn = isClayPrep && !isDeclined
                     ? `<button type="button" class="secondary-btn" onclick="openPriorityForBooking('${(b.date || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Priority Options</button>`
