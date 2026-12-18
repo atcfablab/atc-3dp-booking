@@ -1244,98 +1244,105 @@
             return { groupString: entries.join(", ") };
         }
 
-        async function submitBooking(event) {
-            event.preventDefault();
-            hideFeedback("booking");
-            hideFeedback("slots");
+async function submitBooking(event) {
+    event.preventDefault();
+    hideFeedback("booking");
+    hideFeedback("slots");
 
-            if (!isPrinterOnline()) {
-                showFeedback("booking", "error", `${SELECTED_PRINTER} is currently Offline.`);
-                return;
+    if (!isPrinterOnline()) {
+        showFeedback("booking", "error", `${SELECTED_PRINTER} is currently Offline.`);
+        return;
+    }
+
+    const ackCheckbox = document.getElementById("ack-rules");
+    if (ackCheckbox && !ackCheckbox.checked) {
+        showFeedback("booking", "error", "Please confirm you have read the current lab guidelines before booking.");
+        return;
+    }
+
+    const date = document.getElementById("booking-date").value;
+    const name = document.getElementById("student-name").value.trim();
+    const nameParts = name.split(/\s+/).filter(part => part.length > 0);
+    if (nameParts.length < 2) {
+        showFeedback("booking", "error", "Please enter both your first and last name (e.g., Jane Doe).");
+        return;
+    }
+
+    const email = document.getElementById("student-email").value.trim().toLowerCase();
+    if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(email)) {
+        showFeedback("booking", "error", "Please enter a valid @uark.edu email address.");
+        return;
+    }
+
+    const groupResult = collectAndValidateGroupMembers();
+    if (groupResult.error) {
+        showFeedback("booking", "error", groupResult.error);
+        return;
+    }
+    const group = groupResult.groupString;
+
+    if (!date) {
+        showFeedback("slots", "error", "Please choose a booking date.");
+        return;
+    }
+
+    if (selectedSlots.size === 0) {
+        showFeedback("slots", "error", "Please select at least one available time slot.");
+        return;
+    }
+
+    const submittedSlots = Array.from(selectedSlots);
+    const bookedClayPrep = IS_SUPER9 && submittedSlots.some(slotName => {
+        const cfgSlot = (labConfig.schedule || []).find(s =>
+            s.printer === "Super9" && s.slot === slotName
+        );
+        return cfgSlot && (cfgSlot.type || "").toLowerCase().includes("prep");
+    });
+
+    const submitBtn = document.getElementById("submit-btn");
+    submitBtn.disabled = true;
+    submitBtn.innerText = "Submitting...";
+
+    try {
+        const payload = {
+            action: "book",
+            printer: SELECTED_PRINTER,
+            date,
+            time: submittedSlots.join(", "),
+            name,
+            email,
+            group
+        };
+
+        const res = await fetch(SCRIPT_URL, {
+            method: "POST",
+            body: JSON.stringify(payload)
+        });
+        const result = await res.json();
+
+        if (result.status === "success") {
+            showFeedback("booking", "success", `Confirmed ${SELECTED_PRINTER} booking on ${date} (${payload.time}) for ${name}.`);
+            selectedSlots.clear();
+            document.getElementById("booking-form").reset();
+            document.getElementById("booking-date").value = date;
+            document.getElementById("cancel-email").value = email;
+            resetGroupMembersUI();
+            await initBookingPage();
+
+            if (bookedClayPrep) {
+                maybeOpenPrepPriorityModal(true, email);
             }
-
-            const ackCheckbox = document.getElementById("ack-rules");
-            if (ackCheckbox && !ackCheckbox.checked) {
-                showFeedback("booking", "error", "Please confirm you have read the current lab guidelines before booking.");
-                return;
-            }
-
-            const date = document.getElementById("booking-date").value;
-            const name = document.getElementById("student-name").value.trim();
-            const nameParts = name.split(/\s+/).filter(part => part.length > 0);
-            if (nameParts.length < 2) {
-                showFeedback("booking", "error", "Please enter both your first and last name (e.g., Jane Doe).");
-                return;
-            }
-
-            const email = document.getElementById("student-email").value.trim().toLowerCase();
-            if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(email)) {
-                showFeedback("booking", "error", "Please enter a valid @uark.edu email address.");
-                return;
-            }
-
-            const groupResult = collectAndValidateGroupMembers();
-            if (groupResult.error) {
-                showFeedback("booking", "error", groupResult.error);
-                return;
-            }
-            const group = groupResult.groupString;
-
-            if (!date) {
-                showFeedback("slots", "error", "Please choose a booking date.");
-                return;
-            }
-
-            if (selectedSlots.size === 0) {
-                showFeedback("slots", "error", "Please select at least one available time slot.");
-                return;
-            }
-
-            const submitBtn = document.getElementById("submit-btn");
-            submitBtn.disabled = true;
-            submitBtn.innerText = "Submitting...";
-
-            try {
-                const payload = {
-                    action: "book",
-                    printer: SELECTED_PRINTER,
-                    date,
-                    time: Array.from(selectedSlots).join(", "),
-                    name,
-                    email,
-                    group
-                };
-
-                const res = await fetch(SCRIPT_URL, {
-                    method: "POST",
-                    body: JSON.stringify(payload)
-                });
-                const result = await res.json();
-
-                if (result.status === "success") {
-                    const bookedClayPrep = IS_SUPER9 && payload.time.toLowerCase().includes("clay prep");
-                    showFeedback("booking", "success", `Confirmed ${SELECTED_PRINTER} booking on ${date} (${payload.time}) for ${name}.`);
-                    selectedSlots.clear();
-                    document.getElementById("booking-form").reset();
-                    document.getElementById("booking-date").value = date;
-                    document.getElementById("cancel-email").value = email;
-                    resetGroupMembersUI();
-                    await initBookingPage();
-
-                    if (bookedClayPrep) {
-                        maybeOpenPrepPriorityModal(true, email);
-                    }
-                } else {
-                    showFeedback("booking", "error", result.message || "Could not complete booking.");
-                }
-            } catch (err) {
-                console.error(err);
-                showFeedback("booking", "error", "Network error while submitting booking.");
-            } finally {
-                submitBtn.disabled = !isPrinterOnline();
-                submitBtn.innerText = "Confirm Booking";
-            }
+        } else {
+            showFeedback("booking", "error", result.message || "Could not complete booking.");
         }
+    } catch (err) {
+        console.error(err);
+        showFeedback("booking", "error", "Network error while submitting booking.");
+    } finally {
+        submitBtn.disabled = !isPrinterOnline();
+        submitBtn.innerText = "Confirm Booking";
+    }
+}
 
         // ==========================================
         // 6. LOOKUP & TEAMMATE-AUTHORIZED CANCEL
