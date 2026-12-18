@@ -1580,15 +1580,25 @@
                 const groupLine = b.group
                     ? `<div class="lookup-item-meta">Group: ${b.group}</div>`
                     : "";
-                const isClayPrep = (b.printer || "").trim() === "Super9" && (labConfig.schedule || []).some(s =>
-                    s.printer === "Super9" &&
-                    (s.type || "").toLowerCase().includes("prep") &&
-                    (b.time || "").includes(s.slot)
-                );
-                const isDeclined = (b.notes || "").includes("[PREP_PRIORITY_DECLINED]");
-                const priorityBtn = isClayPrep && !isDeclined
-                    ? `<button type="button" class="secondary-btn" onclick="openPriorityForBooking('${(b.date || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Priority Options</button>`
-                    : "";
+
+                const rawSlots = (b.time || "")
+                    .toString()
+                    .replace(/'/g, "")
+                    .split(",")
+                    .map(s => s.trim())
+                    .filter(Boolean);
+
+                const slotButtons = rawSlots.length > 1
+                    ? rawSlots.map(slotName => {
+                        const cfgSlot = (labConfig.schedule || []).find(s =>
+                            s.printer === (b.printer || "").trim() && s.slot === slotName
+                        );
+                        const label = cfgSlot && (cfgSlot.type || "").toLowerCase().includes("prep")
+                            ? `Cancel ${cfgSlot.type} (${slotName})`
+                            : `Cancel ${slotName}`;
+                        return `<button type="button" class="danger-btn" onclick="cancelBookingSlot('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${slotName.replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}', true)">${label}</button>`;
+                    }).join("")
+                    : `<button type="button" class="danger-btn" onclick="cancelBookingSlot('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${(rawSlots[0] || b.time || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}', false)">Cancel</button>`;
 
                 return `
                     <div class="lookup-item">
@@ -1598,12 +1608,42 @@
                             ${groupLine}
                         </div>
                         <div class="lookup-actions">
-                            ${priorityBtn}
-                            <button type="button" class="danger-btn" onclick="cancelBookingById('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${(b.time || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Cancel</button>
+                            ${slotButtons}
                         </div>
                     </div>
                 `;
             }).join("");
+        }
+
+        async function cancelBookingSlot(bookingId, date, slotName, targetEmail, isPartial) {
+            hideFeedback("lookup");
+            const msg = isPartial
+                ? `Cancel just ${slotName} on ${date}? Other slots in this booking will stay active.`
+                : `Cancel your booking on ${date} (${slotName})?`;
+            if (!confirm(msg)) return;
+
+            try {
+                const res = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: isPartial ? "cancelSlot" : "cancel",
+                        id: bookingId,
+                        slot: slotName,
+                        email: targetEmail
+                    })
+                });
+                const result = await res.json();
+                if (result.status === "success") {
+                    showFeedback("lookup", "success", `Canceled ${slotName} on ${date} for ${targetEmail}.`);
+                    await initBookingPage();
+                    lookupBookingsByEmail();
+                } else {
+                    showFeedback("lookup", "error", result.message || "Could not cancel slot.");
+                }
+            } catch (err) {
+                console.error(err);
+                showFeedback("lookup", "error", "Error canceling slot.");
+            }
         }
 
         function openPriorityForBooking(dateStr, email) {
