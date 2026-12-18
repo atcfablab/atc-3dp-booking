@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Staff Dashboard (DEV) | ATC Ceramic/Research Lab</title>
+    <style>
+        /* ==========================================
+           1. BASE PAGE & STAFF LOGIN OVERLAY
+           ========================================== */
+        body {
+            margin: 0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 30px;
+            color: #111827;
+        }
+
+        #login-overlay {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: #f5f5f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .login-box {
+            background: white;
+            padding: 40px;
+            border-radius: 25px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+
+        .login-box input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px 14px;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            font-size: 0.95rem;
+        }
+
+        #main-content { display: none; }
+
+        /* ==========================================
+           2. MAIN CONTAINER, PRINTER CARDS & TABLE
+           ========================================== */
+        .dashboard-container {
+            background: white;
+            max-width: 1360px;
+            margin: 0 auto;
+            border-radius: 25px;
+            padding: 36px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        }
+
+        .header-flex {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .status-panel {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        .printer-card {
+            padding: 15px 25px;
+            border-radius: 15px;
+            border: 2px solid #e5e7eb;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            flex: 1;
+            min-width: 240px;
+            background: white;
+        }
+
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .online { background: #10b981; box-shadow: 0 0 8px #10b981; }
+        .offline { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+
+        .toggle-btn {
+            padding: 8px 16px;
+            border-radius: 10px;
+            border: 1px solid #000;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+
+        .controls-flex {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 20px;
+            background: #f9fafb;
+            padding: 15px;
+            border-radius: 15px;
+            flex-wrap: wrap;
+        }
+
+        table { width: 100%; border-collapse: separate; border-spacing: 0; }
+        th {
+            text-align: left;
+            padding: 14px;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: #9ca3af;
+            border-bottom: 2px solid #f3f4f6;
+        }
+        td {
+            padding: 14px;
+            font-size: 0.88rem;
+            border-bottom: 1px solid #f3f4f6;
+            vertical-align: top;
+        }
+
+        .notes-input {
+            width: 100%;
+            min-width: 160px;
+            box-sizing: border-box;
+            border: 1px solid #e5e7eb;
+            padding: 8px;
+            border-radius: 6px;
+            background: #f9fafb;
+            font-size: 0.85rem;
+        }
+
+        .tag {
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            display: inline-block;
+        }
+        .tag-super9 { background: #e0f2fe; color: #0369a1; }
+        .tag-scara { background: #fef3c7; color: #92400e; }
+
+        .violation-row { background-color: #fff1f2 !important; }
+        .flag-text { color: #e11d48; font-weight: 800; }
+        .suspension-pill {
+            display: inline-block;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 8px;
+            background: #ffe4e6;
+            color: #be123c;
+            font-size: 0.72rem;
+            font-weight: 700;
+        }
+
+        .export-btn {
+            cursor: pointer;
+            background: white;
+            border: 1px solid #ddd;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        /* ==========================================
+           3. COLLAPSIBLE SECTIONS, STRIKES & COLUMNS
+           ========================================== */
+        .config-section {
+            margin-top: 32px;
+            padding-top: 24px;
+            border-top: 2px solid #e5e7eb;
+        }
+
+        .config-subtitle {
+            color: #6b7280;
+            font-size: 0.88rem;
+            margin: 0 0 18px 0;
+        }
+
+        .config-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            padding: 18px;
+            background: #fafafa;
+            margin-bottom: 16px;
+        }
+
+        .config-card h3 {
+            margin: 0 0 12px 0;
+            font-size: 1.02rem;
+        }
+
+        .printer-columns {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+            margin-top: 16px;
+        }
+
+        @media (max-width: 980px) {
+            .printer-columns {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        details.printer-col {
+            border: 1.5px solid #d1d5db;
+            border-radius: 18px;
+            padding: 18px;
+            background: #f9fafb;
+        }
+
+        details.printer-col > summary {
+            cursor: pointer;
+            list-style: none;
+            font-weight: 800;
+            font-size: 1.1rem;
+            user-select: none;
+            margin-bottom: 12px;
+        }
+
+        details.printer-col > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        details.sub-panel {
+            border: 1px solid #e5e7eb;
+            border-radius: 14px;
+            padding: 14px 16px;
+            background: #ffffff;
+            margin-bottom: 12px;
+        }
+
+        details.sub-panel > summary {
+            cursor: pointer;
+            list-style: none;
+            font-weight: 700;
+            font-size: 0.96rem;
+            user-select: none;
+        }
+
+        details.sub-panel > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        details.sub-panel[open] > summary {
+            margin-bottom: 12px;
+        }
+
+        .form-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .form-row input,
+        .form-row select {
+            padding: 8px 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            font-size: 0.84rem;
+            background: white;
+        }
+
+        .btn-primary {
+            background: #111827;
+            color: white;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .btn-danger {
+            background: #fee2e2;
+            color: #b91c1c;
+            border: 1px solid #fecaca;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .btn-muted {
+            background: #f3f4f6;
+            color: #374151;
+            border: 1px solid #d1d5db;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .days-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+
+        .day-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: #f9fafb;
+            border: 1px solid #d1d5db;
+            padding: 5px 9px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+
+        .item-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 260px;
+            overflow-y: auto;
+        }
+
+        .list-item {
+            background: #fafafa;
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 10px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.84rem;
+        }
+
+        .badge {
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: #eef2ff;
+            color: #3730a3;
+            margin-right: 6px;
+        }
+
+        .table-scroll-box {
+            max-height: 440px;
+            overflow-y: auto;
+            border: 1px solid #f3f4f6;
+            border-radius: 12px;
+        }
+
+        .table-scroll-box thead th {
+            position: sticky;
+            top: 0;
+            background: #ffffff;
+            z-index: 2;
+            box-shadow: inset 0 -2px 0 #f3f4f6;
+        }
+
+        details.dash-section > summary {
+            cursor: pointer;
+            list-style: none;
+            font-weight: 800;
+            font-size: 1.15rem;
+            margin-bottom: 14px;
+            user-select: none;
+        }
+
+        details.dash-section > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .jump-btn {
+            padding: 8px 14px;
+            border-radius: 12px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            color: #111827;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .jump-btn:hover {
+            background: #f9fafb;
+        }
+    </style>
+</head>
+<body>
+    <!-- ==========================================
+         1. STAFF LOGIN OVERLAY
+         ========================================== -->
+    <div id="login-overlay">
+        <div class="login-box">
+            <h2>Staff Access (DEV)</h2>
+            <input type="password" id="pass-field" placeholder="Password" onkeydown="if(event.key==='Enter') checkPass()">
+            <br><br>
+            <button onclick="checkPass()" style="width:100%; padding:15px; background:black; color:white; border-radius:15px; cursor:pointer; font-weight:700; border:none;">
+                Login
+            </button>
+        </div>
+    </div>
+
+    <!-- ==========================================
+         2. MAIN DASHBOARD CONTENT
+         ========================================== -->
+    <div id="main-content">
+        <div class="dashboard-container">
+            <!-- Header & Sync Controls -->
+            <div class="header-flex">
+                <h1>Lab Management <span style="font-size:0.85rem; color:#6b7280; font-weight:600;">(DEV)</span></h1>
+                <div>
+                    <span id="status-msg" style="font-size:0.8rem; margin-right:15px; font-weight:600; color:#666;"></span>
+                    <button onclick="loadData()" style="padding:10px 20px; border-radius:20px; background:black; color:white; border:none; cursor:pointer; font-weight:600;">
+                        Refresh
+                    </button>
+                </div>
+            </div>
+
+            <!-- Live Printer Online / Offline Cards -->
+            <div class="status-panel">
+                <div class="printer-card">
+                    <div id="dot-Super9" class="status-dot"></div>
+                    <div>
+                        <b>Super9</b>
+                        <button class="toggle-btn" id="btn-Super9" onclick="toggleStatus('Super9')">Loading...</button>
+                    </div>
+                </div>
+                <div class="printer-card">
+                    <div id="dot-SCARA" class="status-dot"></div>
+                    <div>
+                        <b>SCARA</b>
+                        <button class="toggle-btn" id="btn-SCARA" onclick="toggleStatus('SCARA')">Loading...</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reports, Date Filter & Quick Jump Controls -->
+            <div class="controls-flex" id="top-anchor">
+                <span style="font-weight: 800; font-size: 0.7rem; text-transform: uppercase; color: #9ca3af;">Exports:</span>
+                <button class="export-btn" onclick="generateReport('active')">Print Active</button>
+                <button class="export-btn" onclick="fetchAndReportCancelled()">Print Canceled</button>
+                <button class="export-btn" style="background:#fff1f2; color:#e11d48; border-color:#fecaca;" onclick="generateReport('violations')">
+                    Print Violations (3+)
+                </button>
+
+                <span style="font-weight: 800; font-size: 0.7rem; text-transform: uppercase; color: #9ca3af; margin-left: 8px;">Jump:</span>
+                <button type="button" class="jump-btn" onclick="jumpToSection('bookings-section')">Bookings</button>
+                <button type="button" class="jump-btn" onclick="jumpToSection('strikes-section')">Strikes Log</button>
+                <button type="button" class="jump-btn" onclick="jumpToSection('config-section')">Schedule &amp; Rules</button>
+
+                <div style="margin-left:auto;">
+                    Date Filter: <input type="date" id="dash-date" onchange="renderTable()">
+                </div>
+            </div>
+
+            <!-- Collapsible + Scrollable Bookings Table -->
+            <details id="bookings-section" class="dash-section" open>
+                <summary>▾ Active Bookings, Strikes &amp; 2-Week Lockouts</summary>
+                <div class="table-scroll-box">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Time</th>
+                                <th>Student Name</th>
+                                <th>Email</th>
+                                <th>Printer</th>
+                                <th>Notes, No-Show &amp; Strikes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body"></tbody>
+                    </table>
+                </div>
+            </details>
+
+            <!-- Secondary Strikes & Violations Log -->
+            <details id="strikes-section" class="dash-section config-section" open>
+                <summary>▾ Strikes &amp; Violations Log (No-Shows, Misuse &amp; Conduct)</summary>
+                <div class="config-card">
+                    <h3>Record Manual or Incident Strike</h3>
+                    <div class="form-row">
+                        <input type="text" id="strike-name" placeholder="Student Full Name" style="flex:1; min-width:160px;">
+                        <input type="email" id="strike-email" placeholder="student@uark.edu" style="flex:1; min-width:190px;">
+                        <input type="date" id="strike-date" title="Date Striked">
+                        <input type="text" id="strike-booked-for" placeholder="Booked For (e.g. SCARA 09:00-11:00 or Lab-wide)" style="flex:1.2; min-width:210px;">
+                    </div>
+                    <div class="form-row">
+                        <select id="strike-reason">
+                            <option value="No-Show">No-Show</option>
+                            <option value="Machine Misuse">Machine Misuse</option>
+                            <option value="Space / Cleanup Issue">Space / Cleanup Issue</option>
+                            <option value="Disrespect / Conduct">Disrespect / Conduct</option>
+                            <option value="Policy Violation">Policy Violation</option>
+                        </select>
+                        <input type="text" id="strike-notes" placeholder="Notes (details of incident, damage, warning, etc.)" style="flex:2; min-width:240px;">
+                        <button class="btn-primary" onclick="addManualStrike()">Add Strike</button>
+                    </div>
+
+                    <div class="table-scroll-box" style="max-height:340px;">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Date Striked</th>
+                                    <th>Booked For</th>
+                                    <th>Reason</th>
+                                    <th>Notes</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="strikes-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Collapsible Semester Schedule, Closures & Rules -->
+            <details id="config-section" class="dash-section config-section" open>
+                <summary>▾ Semester Schedule, Closures &amp; Booking Rules</summary>
+                <p class="config-subtitle">
+                    Lab-wide closures sit at the top; Super9 and SCARA each have their own collapsible column with independent Open Days, Slots, and Notices.
+                </p>
+
+                <!-- Shared Closures / Holidays -->
+                <details class="sub-panel" open>
+                    <summary>▾ Closures &amp; Holiday Ranges (Shared)</summary>
+                    <div class="form-row">
+                        <input type="date" id="closure-start" title="Start Date">
+                        <input type="date" id="closure-end" title="End Date (leave blank for single day)">
+                        <select id="closure-printer">
+                            <option value="All">All Printers</option>
+                            <option value="Super9">Super9</option>
+                            <option value="SCARA">SCARA</option>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <input type="text" id="closure-slots" placeholder="All Day (or e.g. 09:00 AM - 11:00 AM)" style="flex:1;">
+                        <input type="text" id="closure-reason" placeholder="Reason (e.g. Thanksgiving Break)" style="flex:1;">
+                        <button class="btn-primary" onclick="addClosureItem()">Add Closure</button>
+                    </div>
+                    <div id="closures-list" class="item-list"></div>
+                </details>
+
+                <!-- Side-by-Side Printer Columns -->
+                <div class="printer-columns">
+                    <!-- SUPER9 COLUMN -->
+                    <details class="printer-col" open>
+                        <summary>▾ Super9 Settings</summary>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Weekly Open Days (Super9)</summary>
+                            <div id="days-Super9" class="days-row"></div>
+                            <button class="btn-primary" onclick="savePrinterOpenDays('Super9')">Save Super9 Days</button>
+                        </details>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Time Slots &amp; Prep Blocks (Super9)</summary>
+                            <div class="form-row">
+                                <input type="text" id="slot-days-Super9" placeholder="Days (Mon, Wed,Fri, All)" style="width:155px;">
+                                <input type="text" id="slot-time-Super9" placeholder="Slot (e.g. 01:00 PM - 02:30 PM)" style="flex:1;">
+                            </div>
+                            <div class="form-row">
+                                <select id="slot-type-Super9">
+                                    <option value="Print">Print</option>
+                                    <option value="Clay Prep">Clay Prep</option>
+                                </select>
+                                <input type="number" id="slot-capacity-Super9" value="1" min="1" max="20" style="width:70px;" title="Capacity">
+                                <input type="number" id="slot-priority-Super9" placeholder="Priority Hr" min="0" max="23" style="width:105px;" title="Optional morning priority cutoff hour (24h)">
+                                <button class="btn-primary" onclick="addScheduleSlotForPrinter('Super9')">Add Slot</button>
+                            </div>
+                            <div id="slots-Super9" class="item-list"></div>
+                        </details>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Read Before Booking Notices (Super9)</summary>
+                            <div class="form-row">
+                                <input type="number" id="rule-order-Super9" value="1" min="1" style="width:65px;" title="Display Order">
+                                <input type="text" id="rule-text-Super9" placeholder="Notice text (supports <strong>bold</strong>)" style="flex:1;">
+                                <button class="btn-primary" onclick="addBookingRuleForPrinter('Super9')">Add Notice</button>
+                            </div>
+                            <div id="rules-Super9" class="item-list"></div>
+                        </details>
+                    </details>
+
+                    <!-- SCARA COLUMN -->
+                    <details class="printer-col" open>
+                        <summary>▾ SCARA Settings</summary>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Weekly Open Days (SCARA)</summary>
+                            <div id="days-SCARA" class="days-row"></div>
+                            <button class="btn-primary" onclick="savePrinterOpenDays('SCARA')">Save SCARA Days</button>
+                        </details>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Time Slots &amp; Prep Blocks (SCARA)</summary>
+                            <div class="form-row">
+                                <input type="text" id="slot-days-SCARA" placeholder="Days (Mon, Wed,Fri, All)" style="width:155px;">
+                                <input type="text" id="slot-time-SCARA" placeholder="Slot (e.g. 09:00 AM - 11:00 AM)" style="flex:1;">
+                            </div>
+                            <div class="form-row">
+                                <select id="slot-type-SCARA">
+                                    <option value="Print">Print</option>
+                                    <option value="Wood Prep / Mixing">Wood Prep / Mixing</option>
+                                </select>
+                                <input type="number" id="slot-capacity-SCARA" value="1" min="1" max="20" style="width:70px;" title="Capacity">
+                                <input type="number" id="slot-priority-SCARA" placeholder="Priority Hr" min="0" max="23" style="width:105px;" title="Optional morning priority cutoff hour (24h)">
+
+                                <button class="btn-primary" onclick="addScheduleSlotForPrinter('SCARA')">Add Slot</button>
+                            </div>
+                            <div id="slots-SCARA" class="item-list"></div>
+                        </details>
+
+                        <details class="sub-panel" open>
+                            <summary>▾ Read Before Booking Notices (SCARA)</summary>
+                            <div class="form-row">
+                                <input type="number" id="rule-order-SCARA" value="1" min="1" style="width:65px;" title="Display Order">
+                                <input type="text" id="rule-text-SCARA" placeholder="Notice text (supports <strong>bold</strong>)" style="flex:1;">
+                                <button class="btn-primary" onclick="addBookingRuleForPrinter('SCARA')">Add Notice</button>
+                            </div>
+                            <div id="rules-SCARA" class="item-list"></div>
+                        </details>
+                    </details>
+                </div>
+
+                <div style="margin-top: 16px; text-align: right;">
+                    <button type="button" class="jump-btn" onclick="jumpToSection('top-anchor')">↑ Back to Top</button>
+                </div>
+            </details>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. CONFIGURATION & GLOBAL STATE
+        // ==========================================
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzvh5CShA23Nir00b0rLj1uvlXqG8nY58UtiC5wLKmHa9DH4l5KET86Ns9OWzhY4Ru_/exec";
+        const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const STRIKES_STORAGE_KEY = "atc_dev_strikes_log_v1";
+
+        let allBookings = [];
+        let strikesLog = [];
+        let printerStatus = { super9: "Online", scara: "Online" };
+        let labConfig = { schedule: [], openDays: {}, closures: [], rules: [] };
+
+        function checkPass() {
+            const p = document.getElementById('pass-field').value;
+            if (p === "ATC_SPRING_2027" || p === "admin") {
+                document.getElementById('login-overlay').style.display = 'none';
+                document.getElementById('main-content').style.display = 'block';
+                document.getElementById('strike-date').value = new Date().toLocaleDateString("en-CA");
+                loadData();
+            } else {
+                alert("Incorrect Password");
+            }
+        }
+
+        // ==========================================
+        // 2. DATA LOADING (HISTORY, STATUS, CONFIG, STRIKES)
+        // ==========================================
+        async function loadData() {
+            const msg = document.getElementById('status-msg');
+            msg.innerText = "Syncing...";
+
+            try {
+                const [histRes, statRes, cfgRes] = await Promise.all([
+                    fetch(`${SCRIPT_URL}?action=getHistory&t=${Date.now()}`),
+                    fetch(`${SCRIPT_URL}?action=getStatus&t=${Date.now()}`),
+                    fetch(`${SCRIPT_URL}?action=getConfig&t=${Date.now()}`)
+                ]);
+
+                const histJson = await histRes.json();
+                allBookings = Array.isArray(histJson) ? histJson : [];
+
+                const statJson = await statRes.json();
+                printerStatus = {
+                    super9: statJson.super9 || "Online",
+                    scara: statJson.scara || "Online"
+                };
+
+                const cfgJson = await cfgRes.json();
+                labConfig = {
+                    schedule: Array.isArray(cfgJson.schedule) ? cfgJson.schedule : [],
+                    openDays: cfgJson.openDays || {},
+                    closures: Array.isArray(cfgJson.closures) ? cfgJson.closures : [],
+                    rules: Array.isArray(cfgJson.rules) ? cfgJson.rules : []
+                };
+
+                strikesLog = await loadStrikesLog();
+
+                updateStatusUI();
+                renderTable();
+                renderStrikesTable();
+                renderConfigPanels();
+                msg.innerText = "Synced at " + new Date().toLocaleTimeString();
+            } catch (err) {
+                console.error(err);
+                msg.innerText = "Error syncing with sheet.";
+            }
+        }
+
+        async function loadStrikesLog() {
+            const localData = readLocalStrikes();
+            try {
+                const res = await fetch(`${SCRIPT_URL}?action=getStrikes&t=${Date.now()}`);
+                const json = await res.json();
+                if (Array.isArray(json)) {
+                    localStorage.setItem(STRIKES_STORAGE_KEY, JSON.stringify(json));
+                    return json;
+                }
+            } catch (_) {
+                // Backend getStrikes optional; fall back to localStorage
+            }
+            return localData;
+        }
+
+        function readLocalStrikes() {
+            try {
+                const raw = localStorage.getItem(STRIKES_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function saveLocalStrikes(list) {
+            localStorage.setItem(STRIKES_STORAGE_KEY, JSON.stringify(list));
+        }
+
+        async function postAction(payload) {
+            const msg = document.getElementById('status-msg');
+            msg.innerText = "Saving...";
+            const res = await fetch(SCRIPT_URL, {
+                method: "POST",
+                body: JSON.stringify(payload)
+            });
+            const result = await res.json();
+            if (result.status !== "success") {
+                throw new Error(result.message || "Action failed");
+            }
+            await loadData();
+        }
+
+        // ==========================================
+        // 3. PRINTER ONLINE / OFFLINE CONTROLS
+        // ==========================================
+        function updateStatusUI() {
+            ["Super9", "SCARA"].forEach(p => {
+                const key = p.toLowerCase();
+                const isOnline = printerStatus[key] === "Online";
+                const dot = document.getElementById(`dot-${p}`);
+                const btn = document.getElementById(`btn-${p}`);
+                if (!dot || !btn) return;
+
+                dot.className = "status-dot " + (isOnline ? "online" : "offline");
+                btn.innerText = isOnline ? "Set Offline" : "Set Online";
+                btn.style.background = isOnline ? "#fee2e2" : "#dcfce7";
+                btn.style.color = isOnline ? "#991b1b" : "#166534";
+            });
+        }
+
+        async function toggleStatus(p) {
+            const key = p.toLowerCase();
+            const nextStatus = (printerStatus[key] === "Online") ? "Offline" : "Online";
+            await postAction({ action: "togglePrinter", printer: p, status: nextStatus });
+        }
+
+        // ==========================================
+        // 4. STRIKE COUNT, LOG & 2-WEEK LOCKOUT
+        // ==========================================
+        function getStrikeSummary() {
+            const strikesByEmail = {};
+
+            allBookings.forEach(b => {
+                const rawNoShow = (b.noshow || b["noshow log"] || b.bookernoshow || "").toString().toLowerCase();
+                const dateStr = (b.date || "").toString().replace(/'/g, "").trim();
+                const primaryEmail = (b.email || "").toString().toLowerCase().trim();
+
+                const emails = rawNoShow.split(",").map(s => s.trim()).filter(s => s.includes("@"));
+                if (rawNoShow.trim() === "yes" && primaryEmail) {
+                    emails.push(primaryEmail);
+                }
+
+                emails.forEach(em => {
+                    if (!strikesByEmail[em]) strikesByEmail[em] = [];
+                    if (dateStr) strikesByEmail[em].push(dateStr);
+                });
+            });
+
+            strikesLog.forEach(s => {
+                const em = (s.email || "").toString().toLowerCase().trim();
+                const dateStr = (s.dateStriked || s.date || "").toString().replace(/'/g, "").trim();
+                if (!em) return;
+                if (!strikesByEmail[em]) strikesByEmail[em] = [];
+                if (dateStr) strikesByEmail[em].push(dateStr);
+            });
+
+            const todayStr = new Date().toLocaleDateString("en-CA");
+            const todayMs = new Date(todayStr + "T00:00:00").getTime();
+            const twoWeeksMs = 14 * 24 * 60 * 60 * 1000;
+
+            const details = {};
+            Object.keys(strikesByEmail).forEach(em => {
+                const sortedDates = [...strikesByEmail[em]].sort();
+                let suspendedUntil = null;
+                let isSuspendedNow = false;
+
+                if (sortedDates.length >= 3) {
+                    const thirdStrikeMs = new Date(sortedDates[2] + "T00:00:00").getTime();
+                    if (!isNaN(thirdStrikeMs)) {
+                        const endMs = thirdStrikeMs + twoWeeksMs;
+                        suspendedUntil = new Date(endMs).toISOString().slice(0, 10);
+                        isSuspendedNow = todayMs <= endMs;
+                    }
+                }
+
+                details[em] = {
+                    count: sortedDates.length,
+                    suspendedUntil,
+                    isSuspendedNow
+                };
+            });
+
+            return details;
+        }
+
+        function parseEmailsInRow(row) {
+            const text = `${row.email || ""} ${row.group || ""}`.toLowerCase();
+            return [...new Set(text.match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || [])];
+        }
+
+        function renderStrikesTable() {
+            const tbody = document.getElementById("strikes-table-body");
+            if (!tbody) return;
+
+            if (!strikesLog.length) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#9ca3af; padding:18px;">No strikes recorded yet.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = strikesLog.map((s, idx) => `
+                <tr>
+                    <td><b>${escapeHtml(s.name || "")}</b></td>
+                    <td>${escapeHtml(s.email || "")}</td>
+                    <td>${escapeHtml(s.dateStriked || s.date || "")}</td>
+                    <td>${escapeHtml(s.bookedFor || "")}</td>
+                    <td><span class="badge">${escapeHtml(s.reason || "No-Show")}</span></td>
+                    <td>${escapeHtml(s.notes || "")}</td>
+                    <td><button class="btn-danger" onclick="deleteStrikeEntry(${idx}, '${escapeAttr(s.id || "")}')">Delete</button></td>
+                </tr>
+            `).join("");
+        }
+
+        async function addManualStrike() {
+            const name = document.getElementById("strike-name").value.trim();
+            const email = document.getElementById("strike-email").value.trim().toLowerCase();
+            const dateStriked = document.getElementById("strike-date").value || new Date().toLocaleDateString("en-CA");
+            const bookedFor = document.getElementById("strike-booked-for").value.trim() || "Manual / Lab-wide";
+            const reason = document.getElementById("strike-reason").value;
+            const notes = document.getElementById("strike-notes").value.trim();
+
+            if (!name || !email) {
+                alert("Please enter both student name and @uark.edu email.");
+                return;
+            }
+
+            const entry = {
+                id: "strike_" + Date.now(),
+                name,
+                email,
+                dateStriked,
+                bookedFor,
+                reason,
+                notes
+            };
+
+            strikesLog.unshift(entry);
+            saveLocalStrikes(strikesLog);
+            renderStrikesTable();
+            renderTable();
+
+            try {
+                await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({ action: "addStrike", strike: entry })
+                });
+            } catch (_) {
+                // Local log remains intact if backend endpoint is not yet deployed
+            }
+
+            document.getElementById("strike-name").value = "";
+            document.getElementById("strike-email").value = "";
+            document.getElementById("strike-booked-for").value = "";
+            document.getElementById("strike-notes").value = "";
+        }
+
+        function quickStrikeFromBooking(rowId, email) {
+            const row = allBookings.find(b => b.id === rowId);
+            if (!row) return;
+            const cleanDate = (row.date || "").toString().replace(/'/g, "").trim();
+            const cleanTime = (row.time || "").toString().replace(/'/g, "").trim();
+            const printer = (row.printer || "").toString().trim();
+
+            document.getElementById("strike-name").value = row.name || "";
+            document.getElementById("strike-email").value = email || row.email || "";
+            document.getElementById("strike-date").value = new Date().toLocaleDateString("en-CA");
+            document.getElementById("strike-booked-for").value = `${printer} · ${cleanDate} (${cleanTime})`;
+            document.getElementById("strike-reason").value = "Machine Misuse";
+            jumpToSection("strikes-section");
+        }
+
+        async function deleteStrikeEntry(index, strikeId) {
+            strikesLog.splice(index, 1);
+            saveLocalStrikes(strikesLog);
+            renderStrikesTable();
+            renderTable();
+
+            if (strikeId) {
+                try {
+                    await fetch(SCRIPT_URL, {
+                        method: "POST",
+                        body: JSON.stringify({ action: "deleteStrike", id: strikeId })
+                    });
+                } catch (_) {}
+            }
+        }
+
+        // ==========================================
+        // 5. BOOKINGS TABLE, NOTES & NO-SHOW LOGS
+        // ==========================================
+        function renderTable() {
+            const tbody = document.getElementById('table-body');
+            const filterDate = document.getElementById('dash-date').value;
+            const strikeSummary = getStrikeSummary();
+
+            tbody.innerHTML = "";
+
+            const rows = allBookings.filter(r => {
+                const rowDate = (r.date || "").toString().replace(/'/g, "").trim();
+                return !filterDate || rowDate === filterDate;
+            });
+
+            if (rows.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:#9ca3af; padding:24px;">No bookings found.</td></tr>`;
+                return;
+            }
+
+            rows.forEach(r => {
+                const rowEmails = parseEmailsInRow(r);
+                const flaggedEmails = rowEmails.filter(em => (strikeSummary[em]?.count || 0) >= 3);
+                const activeSuspensions = rowEmails
+                    .map(em => strikeSummary[em])
+                    .filter(info => info && info.isSuspendedNow);
+
+                const tr = document.createElement('tr');
+                if (flaggedEmails.length > 0 || activeSuspensions.length > 0) {
+                    tr.className = "violation-row";
+                }
+
+                const cleanDate = (r.date || "").toString().replace(/'/g, "").trim();
+                const cleanTime = (r.time || "").toString().replace(/'/g, "").trim();
+                const printerName = (r.printer || "").toString().trim();
+                const tagClass = printerName === "Super9" ? "tag-super9" : "tag-scara";
+
+                const currentMissed = (r.noshow || r["noshow log"] || r.bookernoshow || "").toString();
+                const missedSet = currentMissed.toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+
+                const controlsHtml = rowEmails.map(em => {
+                    const checked = missedSet.includes(em) ? "checked" : "";
+                    const c = strikeSummary[em]?.count || 0;
+                    const badge = c >= 3 ? `<span class="flag-text">(${c} strikes)</span>` : (c > 0 ? `(${c})` : "");
+                    return `
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; font-size:0.78rem;">
+                            <label style="display:inline-flex; align-items:center; gap:4px;">
+                                <input type="checkbox" ${checked} onchange="toggleStudentNoShow(${r.id}, '${em}', this.checked)">
+                                Miss: ${em} ${badge}
+                            </label>
+                            <button type="button" class="btn-muted" onclick="quickStrikeFromBooking(${r.id}, '${em}')">+ Strike</button>
+                        </div>
+                    `;
+                }).join("");
+
+                const suspensionBadgesHtml = activeSuspensions.map(s =>
+                    `<div class="suspension-pill">2-Wk Lockout until ${s.suspendedUntil}</div>`
+                ).join("");
+
+                tr.innerHTML = `
+                    <td>${escapeHtml(cleanDate)}</td>
+                    <td>${escapeHtml(cleanTime)}</td>
+                    <td>
+                        <b>${escapeHtml(r.name || "")}</b>
+                        ${r.group ? `<div style="font-size:0.75rem; color:#6b7280; margin-top:2px;">Group: ${escapeHtml(r.group)}</div>` : ""}
+                    </td>
+                    <td>
+                        ${escapeHtml(r.email || "")}
+                        ${suspensionBadgesHtml}
+                    </td>
+                    <td><span class="tag ${tagClass}">${escapeHtml(printerName)}</span></td>
+                    <td>
+                        <input class="notes-input" type="text" value="${escapeAttr(r.notes || "")}"
+                            placeholder="Add note..." onchange="saveNote(${r.id}, this.value)">
+                        ${controlsHtml || `<span style="font-size:0.75rem; color:#9ca3af;">No @uark.edu emails</span>`}
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function saveNote(rowId, notes) {
+            await postAction({ action: "updateNote", id: rowId, notes });
+        }
+
+        async function toggleStudentNoShow(rowId, email, isChecked) {
+            const row = allBookings.find(b => b.id === rowId);
+            const existing = (row?.noshow || row?.["noshow log"] || "").toString();
+            const list = existing.split(",").map(s => s.trim().toLowerCase()).filter(s => s.includes("@"));
+            const target = email.toLowerCase().trim();
+
+            const nextList = isChecked
+                ? [...new Set([...list, target])]
+                : list.filter(x => x !== target);
+
+            await postAction({ action: "toggleNoShow", id: rowId, noshow: nextList.join(", ") });
+        }
+
+        // ==========================================
+        // 6. PER-PRINTER CONFIG PANELS
+        // ==========================================
+        function renderConfigPanels() {
+            renderOpenDaysUI();
+            renderClosuresUI();
+            ["Super9", "SCARA"].forEach(printer => {
+                renderSlotsForPrinter(printer);
+                renderRulesForPrinter(printer);
+            });
+        }
+
+        function renderOpenDaysUI() {
+            ["Super9", "SCARA"].forEach(printer => {
+                const container = document.getElementById(`days-${printer}`);
+                if (!container) return;
+                const current = labConfig.openDays[printer] || [false, true, false, true, false, true, false];
+                container.innerHTML = DAY_NAMES.map((dName, idx) => `
+                    <label class="day-pill">
+                        <input type="checkbox" id="day-${printer}-${idx}" ${current[idx] ? "checked" : ""}>
+                        ${dName}
+                    </label>
+                `).join("");
+            });
+        }
+
+        async function savePrinterOpenDays(targetPrinter) {
+            const daysPayload = {};
+            ["Super9", "SCARA"].forEach(printer => {
+                daysPayload[printer] = DAY_NAMES.map((_, idx) =>
+                    Boolean(document.getElementById(`day-${printer}-${idx}`)?.checked)
+                );
+            });
+            await postAction({ action: "saveOpenDays", days: daysPayload, printer: targetPrinter });
+        }
+
+        function renderClosuresUI() {
+            const listEl = document.getElementById("closures-list");
+            if (!listEl) return;
+            if (!labConfig.closures.length) {
+                listEl.innerHTML = `<div style="color:#9ca3af; font-size:0.8rem;">No closures configured.</div>`;
+                return;
+            }
+            listEl.innerHTML = labConfig.closures.map(c => `
+                <div class="list-item">
+                    <div>
+                        <span class="badge">${escapeHtml(c.printer)}</span>
+                        <b>${escapeHtml(c.startDate === c.endDate ? c.startDate : `${c.startDate} → ${c.endDate}`)}</b>
+                        <span style="color:#6b7280;">(${escapeHtml(c.blockedSlots)})</span>
+                        <div>${escapeHtml(c.reason || "Lab Closed")}</div>
+                    </div>
+                    <button class="btn-danger" onclick="deleteClosureItem(${c.rowId})">Delete</button>
+                </div>
+            `).join("");
+        }
+
+        async function addClosureItem() {
+            const startDate = document.getElementById("closure-start").value;
+            const endDate = document.getElementById("closure-end").value || startDate;
+            const printer = document.getElementById("closure-printer").value;
+            const blockedSlots = document.getElementById("closure-slots").value.trim() || "All Day";
+            const reason = document.getElementById("closure-reason").value.trim() || "Lab Closed";
+
+            if (!startDate) {
+                alert("Please select a start date.");
+                return;
+            }
+
+            await postAction({ action: "addClosure", startDate, endDate, printer, blockedSlots, reason });
+            document.getElementById("closure-start").value = "";
+            document.getElementById("closure-end").value = "";
+            document.getElementById("closure-slots").value = "";
+            document.getElementById("closure-reason").value = "";
+        }
+
+        async function deleteClosureItem(rowId) {
+            await postAction({ action: "deleteClosure", rowId });
+        }
+
+        function renderSlotsForPrinter(printer) {
+            const listEl = document.getElementById(`slots-${printer}`);
+            if (!listEl) return;
+            const slots = labConfig.schedule.filter(s => s.printer === printer);
+
+            if (!slots.length) {
+                listEl.innerHTML = `<div style="color:#9ca3af; font-size:0.8rem;">No slots configured for ${printer}.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = slots.map(s => `
+                <div class="list-item" style="${s.active ? "" : "opacity:0.55;"}">
+                    <div>
+                        <b>${escapeHtml(s.slot)}</b>
+                        <span style="color:#6b7280;">[${escapeHtml(s.days)}]</span>
+                        <div>
+                            Type: <b>${escapeHtml(s.type)}</b> · Cap: <b>${s.capacity}</b>
+                            ${s.priorityHour !== null ? `· Priority until ${s.priorityHour}:00` : ""}
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button class="btn-muted" onclick="toggleScheduleSlot(${s.rowId}, ${!s.active})">${s.active ? "Disable" : "Enable"}</button>
+                        <button class="btn-danger" onclick="deleteScheduleSlot(${s.rowId})">Delete</button>
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        async function addScheduleSlotForPrinter(printer) {
+            const days = document.getElementById(`slot-days-${printer}`).value.trim() || "All";
+            const slot = document.getElementById(`slot-time-${printer}`).value.trim();
+            const type = document.getElementById(`slot-type-${printer}`).value;
+            const capacity = parseInt(document.getElementById(`slot-capacity-${printer}`).value, 10) || 1;
+            const priorityHour = document.getElementById(`slot-priority-${printer}`).value;
+
+            if (!slot) {
+                alert(`Please enter a time slot for ${printer}.`);
+                return;
+            }
+
+            await postAction({ action: "addSlot", printer, days, slot, type, capacity, priorityHour });
+            document.getElementById(`slot-time-${printer}`).value = "";
+            document.getElementById(`slot-priority-${printer}`).value = "";
+        }
+
+        async function toggleScheduleSlot(rowId, active) {
+            await postAction({ action: "toggleSlot", rowId, active });
+        }
+
+        async function deleteScheduleSlot(rowId) {
+            await postAction({ action: "deleteSlot", rowId });
+        }
+
+        function renderRulesForPrinter(printer) {
+            const listEl = document.getElementById(`rules-${printer}`);
+            if (!listEl) return;
+            const rules = labConfig.rules.filter(r => r.printer === printer || r.printer === "All");
+
+            if (!rules.length) {
+                listEl.innerHTML = `<div style="color:#9ca3af; font-size:0.8rem;">No notices configured for ${printer}.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = rules.map(r => `
+                <div class="list-item" style="${r.active ? "" : "opacity:0.55;"}">
+                    <div>
+                        <span class="badge">#${r.order} · ${escapeHtml(r.printer)}</span>
+                        <div>${r.text}</div>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button class="btn-muted" onclick="toggleBookingRule(${r.rowId}, ${!r.active})">${r.active ? "Hide" : "Show"}</button>
+                        <button class="btn-danger" onclick="deleteBookingRule(${r.rowId})">Delete</button>
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        async function addBookingRuleForPrinter(printer) {
+            const order = parseInt(document.getElementById(`rule-order-${printer}`).value, 10) || 1;
+            const text = document.getElementById(`rule-text-${printer}`).value.trim();
+
+            if (!text) {
+                alert(`Please enter notice text for ${printer}.`);
+                return;
+            }
+
+            await postAction({ action: "addRule", printer, order, text });
+            document.getElementById(`rule-text-${printer}`).value = "";
+        }
+
+        async function toggleBookingRule(rowId, active) {
+            await postAction({ action: "toggleRule", rowId, active });
+        }
+
+        async function deleteBookingRule(rowId) {
+            await postAction({ action: "deleteRule", rowId });
+        }
+
+        // ==========================================
+        // 7. PRINTABLE REPORTS & HELPERS
+        // ==========================================
+        function generateReport(type) {
+            const strikeSummary = getStrikeSummary();
+            const win = window.open("", "_blank");
+            const rowsHtml = allBookings
+                .filter(b => {
+                    if (type !== "violations") return true;
+                    const emails = parseEmailsInRow(b);
+                    return emails.some(em => (strikeSummary[em]?.count || 0) >= 3);
+                })
+                .map(b => {
+                    const emails = parseEmailsInRow(b);
+                    const strikeInfo = emails
+                        .filter(em => (strikeSummary[em]?.count || 0) > 0)
+                        .map(em => {
+                            const s = strikeSummary[em];
+                            return `${em}: ${s.count} strike(s)${s.isSuspendedNow ? ` (Locked until ${s.suspendedUntil})` : ""}`;
+                        })
+                        .join("; ");
+
+                    return `<tr>
+                        <td>${escapeHtml((b.date || "").replace(/'/g, ""))}</td>
+                        <td>${escapeHtml((b.time || "").replace(/'/g, ""))}</td>
+                        <td>${escapeHtml(b.name || "")}</td>
+                        <td>${escapeHtml(b.email || "")}</td>
+                        <td>${escapeHtml(b.printer || "")}</td>
+                        <td>${escapeHtml(strikeInfo || "-")}</td>
+                        <td>${escapeHtml(b.notes || "")}</td>
+                    </tr>`;
+                }).join("");
+
+            win.document.write(`
+                <html><head><title>${type === "violations" ? "3+ Strike Violations" : "Active Bookings"}</title>
+                <style>body{font-family:Arial,sans-serif;padding:20px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ddd;padding:8px;font-size:12px;text-align:left;}</style>
+                </head><body>
+                <h2>${type === "violations" ? "3+ Strike Violations & 2-Week Lockouts (DEV)" : "Active Bookings Report (DEV)"}</h2>
+                <table><thead><tr><th>Date</th><th>Time</th><th>Name</th><th>Email</th><th>Printer</th><th>Strikes</th><th>Notes</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+                </body></html>
+            `);
+            win.document.close();
+            win.print();
+        }
+
+        async function fetchAndReportCancelled() {
+            const res = await fetch(`${SCRIPT_URL}?action=getArchive&t=${Date.now()}`);
+            const archived = await res.json();
+            const win = window.open("", "_blank");
+            const rowsHtml = (Array.isArray(archived) ? archived : []).map(b => `
+                <tr>
+                    <td>${escapeHtml((b.date || "").replace(/'/g, ""))}</td>
+                    <td>${escapeHtml((b.time || "").replace(/'/g, ""))}</td>
+                    <td>${escapeHtml(b.name || "")}</td>
+                    <td>${escapeHtml(b.email || "")}</td>
+                    <td>${escapeHtml(b.printer || "")}</td>
+                </tr>
+            `).join("");
+            win.document.write(`
+                <html><head><title>Canceled Bookings</title>
+                <style>body{font-family:Arial,sans-serif;padding:20px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #ddd;padding:8px;font-size:12px;text-align:left;}</style>
+                </head><body><h2>Canceled Bookings (DEV)</h2>
+                <table><thead><tr><th>Date</th><th>Time</th><th>Name</th><th>Email</th><th>Printer</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+                </body></html>
+            `);
+            win.document.close();
+            win.print();
+        }
+
+        function jumpToSection(sectionId) {
+            const el = document.getElementById(sectionId);
+            if (!el) return;
+            if (el.tagName === "DETAILS") {
+                el.open = true;
+            }
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        function escapeHtml(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function escapeAttr(str) {
+            return String(str || "")
+                .replace(/&/g, "&amp;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,615 @@
+// ==========================================
+// 1. CONFIGURATION CONSTANTS
+// ==========================================
+// Replace SCRIPT_ID with your DEV Google Sheet's ID (from the spreadsheet URL).
+// Separate calendar IDs let Super9 and SCARA use different colors in Google Calendar.
+const SCRIPT_ID = "1JomuEC9Ii04OclJF08gIBkB78C1K0l3ClYTptt3aELE";
+const SUPER9_CALENDAR_ID = "ca92f5048bbb6383de29b461fc602391479638b8f67e6ffadd96c55d6b49dd94@group.calendar.google.com";
+const SCARA_CALENDAR_ID = "16609e8e45cd39c28936993d4c8ba34c449664293c5282e8819d80f0ba358a58@group.calendar.google.com";
+
+
+// ==========================================
+// 2. doGet(e): READS DATA FOR THE FRONTEND
+// ==========================================
+// Whenever booking.html or dashboard.html fetches data with ?action=...,
+// Google Apps Script runs doGet(e) and returns JSON text.
+function doGet(e) {
+  const ss = SpreadsheetApp.openById(SCRIPT_ID);
+  const action = e.parameter.action;
+
+  // Returns printer Online/Offline status + bookings for one date + dynamic schedule rules
+  if (action === "getInitialData") {
+    try {
+      const requestedPrinter = e.parameter.printer;
+      const requestedDate = e.parameter.date;
+
+      const statusObj = getPrinterStatus(ss);
+      const printerStatus = (requestedPrinter === "Super9") ? statusObj.super9 : statusObj.scara;
+
+      const historySheet = ss.getSheetByName("Bookings");
+      const filteredBookings = [];
+
+      if (historySheet) {
+        const data = historySheet.getDataRange().getValues();
+        for (let i = 1; i < data.length; i++) {
+          const rowPrinter = data[i][3] ? data[i][3].toString().trim() : "";
+          const rawDate = data[i][4];
+          let rowDate = "";
+
+          // Sheets sometimes parses YYYY-MM-DD into a Date object; format it back cleanly
+          if (rawDate instanceof Date) {
+            rowDate = Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd");
+          } else if (rawDate) {
+            rowDate = rawDate.toString().replace(/'/g, "").trim();
+          }
+
+          if (rowPrinter === requestedPrinter && rowDate === requestedDate) {
+            filteredBookings.push({
+              printer: rowPrinter,
+              date: rowDate,
+              time: data[i][5] ? data[i][5].toString().replace(/'/g, "").trim() : ""
+            });
+          }
+        }
+      }
+
+      const config = getLabConfig(ss);
+
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          status: printerStatus,
+          history: filteredBookings,
+          config: config
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+
+    } catch (err) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ status: "Offline", history: [], error: err.toString() }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+
+  // Returns just the Online/Offline status of Super9 and SCARA
+  if (action === "getStatus") {
+    return ContentService
+      .createTextOutput(JSON.stringify(getPrinterStatus(ss)))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // Returns all active bookings (used by the staff dashboard and student lookup)
+  if (action === "getHistory") {
+    const sheet = ss.getSheetByName("Bookings");
+    if (!sheet) {
+      return ContentService.createTextOutput("[]").setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const data = sheet.getDataRange().getDisplayValues();
+    if (data.length < 2) {
+      return ContentService.createTextOutput("[]").setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const headers = data[0];
+    const rows = data.slice(1).map((row, index) => {
+      const obj = {};
+      headers.forEach((h, i) => {
+        if (h) obj[h.toLowerCase()] = row[i];
+      });
+      // index + 2 gives the actual row number in the Google Sheet (row 1 is headers)
+      obj.id = index + 2;
+      obj.bookerNoShow = row[8] ? row[8].toString() : "No";
+      obj.partnerNoShow = row[9] ? row[9].toString() : "No";
+      obj.noshow = row[8] ? row[8].toString() : "";
+      return obj;
+    });
+
+    return ContentService
+      .createTextOutput(JSON.stringify(rows))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // Returns canceled bookings from the Archive tab
+  if (action === "getArchive" || action === "getCanceled" || action === "getCancelled") {
+    const sheet = ss.getSheetByName("Archive");
+    if (!sheet) {
+      return ContentService.createTextOutput("[]").setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const data = sheet.getDataRange().getDisplayValues();
+    if (data.length < 2) {
+      return ContentService.createTextOutput("[]").setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const headers = data[0];
+    const rows = data.slice(1).map((row) => {
+      const obj = {};
+      headers.forEach((h, i) => {
+        if (h) obj[h.toLowerCase()] = row[i];
+      });
+      return obj;
+    });
+
+    return ContentService
+      .createTextOutput(JSON.stringify(rows))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // Returns Schedule, OpenDays, Closures, and Rules for dashboard editing
+  if (action === "getConfig") {
+    return ContentService
+      .createTextOutput(JSON.stringify(getLabConfig(ss)))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+
+// ==========================================
+// 3. doPost(e): SAVES, UPDATES & DELETES DATA
+// ==========================================
+// Whenever the frontend sends a POST request with a JSON body { action: "...", ... },
+// doPost(e) parses the JSON and runs the matching block.
+function doPost(e) {
+  const ss = SpreadsheetApp.openById(SCRIPT_ID);
+  let data;
+
+  try {
+    data = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: "error", message: "Invalid JSON" }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  const action = data.action;
+
+  // --- Update staff note on a booking row (Column H = column 8) ---
+  if (action === "updateNote") {
+    try {
+      const sheet = ss.getSheetByName("Bookings");
+      sheet.getRange(parseInt(data.id, 10), 8).setValue(data.notes);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+    } catch (err) {
+      return ContentService.createTextOutput(JSON.stringify({ status: "error" })).setMimeType(ContentService.MimeType.JSON);
+    }
+  }
+
+  // --- Save missed-student email log (Column I = column 9) ---
+  if (action === "toggleNoShow") {
+    const sheet = ss.getSheetByName("Bookings");
+    const rowId = parseInt(data.id, 10);
+    if (data.noshow !== undefined) {
+      sheet.getRange(rowId, 9).setValue(data.noshow);
+    } else {
+      sheet.getRange(rowId, 9).setValue(data.isNoShow ? "Yes" : "No");
+    }
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Toggle whole-machine Online / Offline status in Settings tab ---
+  if (action === "togglePrinter") {
+    const sheet = getOrCreateSettingsSheet(ss);
+    const row = (data.printer === "Super9") ? 2 : 3;
+    sheet.getRange(row, 2).setValue(data.status);
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Save weekly open days (Sun..Sat) per printer ---
+  if (action === "saveOpenDays") {
+    const sheet = getOrCreateOpenDaysSheet(ss);
+    const vals = sheet.getDataRange().getDisplayValues();
+
+    ["Super9", "SCARA"].forEach((printerName) => {
+      if (!data.days || !data.days[printerName]) return;
+      let rowIndex = -1;
+      for (let i = 1; i < vals.length; i++) {
+        if (vals[i][0] === printerName) {
+          rowIndex = i + 1;
+          break;
+        }
+      }
+      const rowValues = [printerName, ...data.days[printerName].map(d => d ? "TRUE" : "FALSE")];
+      if (rowIndex > 0) {
+        sheet.getRange(rowIndex, 1, 1, 8).setValues([rowValues]);
+      } else {
+        sheet.appendRow(rowValues);
+      }
+    });
+
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Add a new time slot / prep block to Schedule tab ---
+  if (action === "addSlot") {
+    const sheet = getOrCreateScheduleSheet(ss);
+    sheet.appendRow([
+      data.printer,
+      data.days || "All",
+      data.slot,
+      data.type || "Print",
+      parseInt(data.capacity, 10) || 1,
+      (data.priorityHour !== undefined && data.priorityHour !== "") ? parseInt(data.priorityHour, 10) : "",
+      "TRUE"
+    ]);
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Toggle a slot Active/Inactive without deleting it ---
+  if (action === "toggleSlot") {
+    const sheet = getOrCreateScheduleSheet(ss);
+    sheet.getRange(parseInt(data.rowId, 10), 7).setValue(data.active ? "TRUE" : "FALSE");
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Delete a slot row ---
+  if (action === "deleteSlot") {
+    const sheet = getOrCreateScheduleSheet(ss);
+    sheet.deleteRow(parseInt(data.rowId, 10));
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Add a date, date range, or partial-day block to Closures tab ---
+  if (action === "addClosure") {
+    const sheet = getOrCreateClosuresSheet(ss);
+    sheet.appendRow([
+      "'" + data.startDate,
+      "'" + (data.endDate || data.startDate),
+      data.printer || "All",
+      data.blockedSlots || "All Day",
+      data.reason || "Lab Closed"
+    ]);
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Delete a closure row ---
+  if (action === "deleteClosure") {
+    const sheet = getOrCreateClosuresSheet(ss);
+    sheet.deleteRow(parseInt(data.rowId, 10));
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Add a "Read Before Booking" rule or notice to Rules tab ---
+  if (action === "addRule") {
+    const sheet = getOrCreateRulesSheet(ss);
+    sheet.appendRow([
+      data.printer || "All",
+      parseInt(data.order, 10) || 1,
+      data.text,
+      "TRUE"
+    ]);
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Toggle a rule Active/Inactive without deleting it ---
+  if (action === "toggleRule") {
+    const sheet = getOrCreateRulesSheet(ss);
+    sheet.getRange(parseInt(data.rowId, 10), 4).setValue(data.active ? "TRUE" : "FALSE");
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Delete a rule row ---
+  if (action === "deleteRule") {
+    const sheet = getOrCreateRulesSheet(ss);
+    sheet.deleteRow(parseInt(data.rowId, 10));
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Cancel a booking: remove calendar event, copy to Archive, delete from Bookings ---
+  if (action === "cancel") {
+    const sheet = ss.getSheetByName("Bookings");
+    let archive = ss.getSheetByName("Archive") || ss.insertSheet("Archive");
+    if (archive.getLastRow() === 0) {
+      archive.appendRow(["Timestamp", "Name", "Email", "Printer", "Date", "Time", "Group", "Notes", "NoShow", "Status"]);
+    }
+
+    const rowNum = parseInt(data.id, 10);
+    const rowValues = sheet.getRange(rowNum, 1, 1, 9).getValues()[0];
+
+    try {
+      syncToCalendar({
+        name: rowValues[1],
+        printer: rowValues[3],
+        date: rowValues[4],
+        time: rowValues[5]
+      }, true);
+    } catch (e) {
+      console.error("Calendar deletion error: " + e.toString());
+    }
+
+    rowValues.push("Cancelled");
+    archive.appendRow(rowValues);
+    sheet.deleteRow(rowNum);
+
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // --- Create a new booking after checking 3-strike lockout & dynamic slot capacity ---
+  if (action === "book") {
+    const sheet = ss.getSheetByName("Bookings");
+    const existingData = sheet.getDataRange().getDisplayValues();
+    const cleanDate = data.date.replace(/'/g, "").trim();
+    const cleanTime = data.time.replace(/'/g, "").trim();
+
+    // 1. Check if primary booker or any group member is under a 2-week 3-strike suspension
+    const bookingEmails = ((data.email || "") + " " + (data.group || ""))
+      .toLowerCase()
+      .match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || [];
+
+    const suspended = getSuspendedStudent(ss, bookingEmails, cleanDate);
+    if (suspended) {
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          status: "error",
+          message: `Booking blocked: ${suspended.email} has reached ${suspended.strikeCount} strikes and is under a 2-week lab suspension through ${suspended.suspendedUntil}.`
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 2. Check dynamic capacity per selected slot from the Schedule tab
+    const config = getLabConfig(ss);
+    const selectedSlots = cleanTime.split(", ").map(s => s.trim());
+
+    for (let s = 0; s < selectedSlots.length; s++) {
+      const slotStr = selectedSlots[s];
+      const bookingCount = existingData.slice(1).filter(row => {
+        const sDate = row[4].replace(/'/g, "").trim();
+        const sTime = row[5].replace(/'/g, "").trim();
+        const sPrinter = row[3].trim();
+        return sDate === cleanDate && sTime.includes(slotStr) && sPrinter === data.printer.trim();
+      }).length;
+
+      const matchingSlot = config.schedule.find(item =>
+        item.printer === data.printer.trim() && item.slot === slotStr && item.active
+      );
+      const maxCapacity = matchingSlot ? (parseInt(matchingSlot.capacity, 10) || 1) : 1;
+
+      if (bookingCount >= maxCapacity) {
+        return ContentService
+          .createTextOutput(JSON.stringify({ status: "error", message: `The slot (${slotStr}) is already full!` }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
+    }
+
+    // 3. Save booking row and sync to the printer's Google Calendar
+    sheet.appendRow([new Date(), data.name, data.email, data.printer, "'" + cleanDate, "'" + cleanTime, data.group, "", "No", "No"]);
+
+    try {
+      syncToCalendar(data, false);
+    } catch (e) {
+      console.error("Calendar Sync Error: " + e.toString());
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({ status: "success" })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+
+// ==========================================
+// 4. CONFIG BUILDER (BUNDLES ALL 4 CONTROL TABS)
+// ==========================================
+// Reads Schedule, OpenDays, Closures, and Rules from the Google Sheet
+// and packs them into one clean object for booking.html and dashboard.html.
+function getLabConfig(ss) {
+  const scheduleSheet = getOrCreateScheduleSheet(ss);
+  const openDaysSheet = getOrCreateOpenDaysSheet(ss);
+  const closuresSheet = getOrCreateClosuresSheet(ss);
+  const rulesSheet = getOrCreateRulesSheet(ss);
+
+  // 1. Read Schedule tab (Printer | Days | Slot | Type | Capacity | PriorityUntilHour | Active)
+  const schedVals = scheduleSheet.getDataRange().getDisplayValues();
+  const schedule = [];
+  for (let i = 1; i < schedVals.length; i++) {
+    if (!schedVals[i][0]) continue;
+    schedule.push({
+      rowId: i + 1,
+      printer: schedVals[i][0].trim(),
+      days: schedVals[i][1].trim(),
+      slot: schedVals[i][2].trim(),
+      type: schedVals[i][3].trim(),
+      capacity: parseInt(schedVals[i][4], 10) || 1,
+      priorityHour: schedVals[i][5] !== "" ? parseInt(schedVals[i][5], 10) : null,
+      active: schedVals[i][6].toUpperCase() === "TRUE"
+    });
+  }
+
+  // 2. Read OpenDays tab (Printer | Sun | Mon | Tue | Wed | Thu | Fri | Sat)
+  const dayVals = openDaysSheet.getDataRange().getDisplayValues();
+  const openDays = {};
+  for (let i = 1; i < dayVals.length; i++) {
+    if (!dayVals[i][0]) continue;
+    openDays[dayVals[i][0].trim()] = [
+      dayVals[i][1].toUpperCase() === "TRUE", // 0: Sun
+      dayVals[i][2].toUpperCase() === "TRUE", // 1: Mon
+      dayVals[i][3].toUpperCase() === "TRUE", // 2: Tue
+      dayVals[i][4].toUpperCase() === "TRUE", // 3: Wed
+      dayVals[i][5].toUpperCase() === "TRUE", // 4: Thu
+      dayVals[i][6].toUpperCase() === "TRUE", // 5: Fri
+      dayVals[i][7].toUpperCase() === "TRUE"  // 6: Sat
+    ];
+  }
+
+  // 3. Read Closures tab (StartDate | EndDate | Printer | BlockedSlots | Reason)
+  const closeVals = closuresSheet.getDataRange().getDisplayValues();
+  const closures = [];
+  for (let i = 1; i < closeVals.length; i++) {
+    if (!closeVals[i][0]) continue;
+    closures.push({
+      rowId: i + 1,
+      startDate: closeVals[i][0].replace(/'/g, "").trim(),
+      endDate: closeVals[i][1].replace(/'/g, "").trim(),
+      printer: closeVals[i][2].trim(),
+      blockedSlots: closeVals[i][3].trim(),
+      reason: closeVals[i][4].trim()
+    });
+  }
+
+  // 4. Read Rules tab (Printer | Order | Text | Active)
+  const ruleVals = rulesSheet.getDataRange().getDisplayValues();
+  const rules = [];
+  for (let i = 1; i < ruleVals.length; i++) {
+    if (!ruleVals[i][0]) continue;
+    rules.push({
+      rowId: i + 1,
+      printer: ruleVals[i][0].trim(),
+      order: parseInt(ruleVals[i][1], 10) || 99,
+      text: ruleVals[i][2].trim(),
+      active: ruleVals[i][3].toUpperCase() === "TRUE"
+    });
+  }
+  rules.sort((a, b) => a.order - b.order);
+
+  return { schedule, openDays, closures, rules };
+}
+
+
+// ==========================================
+// 5. SHEET AUTO-INITIALIZERS
+// ==========================================
+// Each helper checks if the tab exists; if not, creates it with headers and starter rows.
+
+function getOrCreateScheduleSheet(ss) {
+  let sheet = ss.getSheetByName("Schedule");
+  if (!sheet) {
+    sheet = ss.insertSheet("Schedule");
+    sheet.appendRow(["Printer", "Days", "Slot", "Type", "Capacity", "PriorityUntilHour", "Active"]);
+    const defaults = [
+      ["Super9", "Mon", "01:00 PM - 02:30 PM", "Clay Prep", 2, "", "TRUE"],
+      ["Super9", "Mon", "02:30 PM - 03:00 PM", "Print", 1, 11, "TRUE"],
+      ["Super9", "Mon", "03:00 PM - 03:30 PM", "Print", 1, 11, "TRUE"],
+      ["Super9", "Mon", "03:30 PM - 04:00 PM", "Print", 1, "", "TRUE"],
+      ["Super9", "Mon", "04:00 PM - 04:30 PM", "Print", 1, "", "TRUE"],
+      ["Super9", "Wed,Fri", "03:30 PM - 04:00 PM", "Print", 1, "", "TRUE"],
+      ["Super9", "Wed,Fri", "04:00 PM - 04:30 PM", "Print", 1, "", "TRUE"],
+      ["SCARA", "Mon", "09:00 AM - 11:00 AM", "Wood Prep / Mixing", 1, "", "TRUE"],
+      ["SCARA", "Mon", "11:00 AM - 12:00 PM", "Print", 1, "", "TRUE"],
+      ["SCARA", "Wed,Fri", "09:00 AM - 11:00 AM", "Wood Prep / Mixing", 1, "", "TRUE"],
+      ["SCARA", "Wed,Fri", "11:00 AM - 12:00 PM", "Print", 1, "", "TRUE"],
+      ["SCARA", "Wed,Fri", "01:00 PM - 03:00 PM", "Wood Prep / Mixing", 1, "", "TRUE"],
+      ["SCARA", "Wed,Fri", "03:30 PM - 04:30 PM", "Print", 1, "", "TRUE"]
+    ];
+    defaults.forEach(r => sheet.appendRow(r));
+  }
+  return sheet;
+}
+
+function getOrCreateOpenDaysSheet(ss) {
+  let sheet = ss.getSheetByName("OpenDays");
+  if (!sheet) {
+    sheet = ss.insertSheet("OpenDays");
+    sheet.appendRow(["Printer", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+    sheet.appendRow(["Super9", "FALSE", "TRUE", "FALSE", "TRUE", "FALSE", "TRUE", "FALSE"]);
+    sheet.appendRow(["SCARA", "FALSE", "TRUE", "FALSE", "TRUE", "FALSE", "TRUE", "FALSE"]);
+  }
+  return sheet;
+}
+
+function getOrCreateClosuresSheet(ss) {
+  let sheet = ss.getSheetByName("Closures");
+  if (!sheet) {
+    sheet = ss.insertSheet("Closures");
+    sheet.appendRow(["StartDate", "EndDate", "Printer", "BlockedSlots", "Reason"]);
+  }
+  return sheet;
+}
+
+function getOrCreateRulesSheet(ss) {
+  let sheet = ss.getSheetByName("Rules");
+  if (!sheet) {
+    sheet = ss.insertSheet("Rules");
+    sheet.appendRow(["Printer", "Order", "Text", "Active"]);
+    sheet.appendRow(["All", 1, "<strong>Refresh the page before booking anything to ensure the website is up to date and that there are no new notices or warnings.</strong>", "TRUE"]);
+    sheet.appendRow(["All", 2, "<strong>REMINDER: Be aware of the ATC Lab clothing policies.</strong> If you are not wearing the proper clothing, you will be denied access to the space for the day unless you can acquire the proper clothing.", "TRUE"]);
+    sheet.appendRow(["All", 3, "<strong>Lunch (12:00 - 1:00 PM) is not bookable.</strong>", "TRUE"]);
+    sheet.appendRow(["All", 4, "<strong>Sign up no later than one (1) hour before you plan to print.</strong>", "TRUE"]);
+    sheet.appendRow(["All", 5, "<strong>If any other issues arise, contact atcfablab@gmail.com and we will help you as best we can.</strong>", "TRUE"]);
+  }
+  return sheet;
+}
+
+function getOrCreateSettingsSheet(ss) {
+  let sheet = ss.getSheetByName("Settings") || ss.insertSheet("Settings");
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(["Printer", "Status"]);
+    sheet.appendRow(["Super9", "Online"]);
+    sheet.appendRow(["SCARA", "Online"]);
+  }
+  return sheet;
+}
+
+function getPrinterStatus(ss) {
+  const sheet = getOrCreateSettingsSheet(ss);
+  const vals = sheet.getDataRange().getDisplayValues();
+  return {
+    super9: vals[1] ? vals[1][1] : "Online",
+    scara: vals[2] ? vals[2][1] : "Online"
+  };
+}
+
+
+// ==========================================
+// 6. DUAL CALENDAR SYNC (COLOR-CODED BY PRINTER)
+// ==========================================
+// Routes Super9 events to SUPER9_CALENDAR_ID and SCARA events to SCARA_CALENDAR_ID.
+// Calculates earliest start time and latest end time automatically from any slot length.
+function syncToCalendar(data, isCancelled = false) {
+  try {
+    const targetCalendarId = (data.printer === "Super9") ? SUPER9_CALENDAR_ID : SCARA_CALENDAR_ID;
+    const calendar = CalendarApp.getCalendarById(targetCalendarId);
+    if (!calendar) {
+      console.error("Calendar not found for ID: " + targetCalendarId);
+      return;
+    }
+
+    const cleanDate = data.date.replace(/'/g, "").trim();
+    const timeSlots = data.time.replace(/'/g, "").split(", ");
+
+    // Converts a string like "02:30 PM" on cleanDate into a real JS Date object
+    const parseTime = (timeStr) => {
+      const [year, month, day] = cleanDate.split("-").map(Number);
+      const [time, modifier] = timeStr.trim().split(" ");
+      let [hours, minutes] = time.split(":").map(Number);
+      if (modifier === "PM" && hours !== 12) hours += 12;
+      if (modifier === "AM" && hours === 12) hours = 0;
+      return new Date(year, month - 1, day, hours, minutes);
+    };
+
+    const startTimes = [];
+    const endTimes = [];
+
+    timeSlots.forEach(slot => {
+      const [startPart, endPart] = slot.split(" - ");
+      startTimes.push(parseTime(startPart));
+      endTimes.push(parseTime(endPart));
+    });
+
+    const finalStart = new Date(Math.min(...startTimes));
+    const finalEnd = new Date(Math.max(...endTimes));
+
+    if (isCancelled) {
+      const events = calendar.getEvents(finalStart, finalEnd);
+      const toDelete = events.find(e => e.getTitle().includes(data.name));
+      if (toDelete) toDelete.deleteEvent();
+      return;
+    }
+
+    calendar.createEvent(`${data.printer}: ${data.name}`, finalStart, finalEnd, {
+      description: `Group Members: ${data.group || "None"}\nContact: ${data.email}\nSelected Slots: ${data.time}`,
+      location: "ATC FabLab"
+    });
+
+  } catch (e) {
+    console.error("Calendar Sync Error: " + e.toString());
+  }
+}
+
+
+// ==========================================
+// 7. ONE-TIME SETUP / PERMISSION TRIGGER
+// ==========================================
+// Run this function once in the Apps Script editor to authorize Sheets & Calendar
+// and auto-create any missing tabs in your DEV spreadsheet.
+function triggerPermissions() {
+  const ss = SpreadsheetApp.openById(SCRIPT_ID);
+  getLabConfig(ss);
+  getPrinterStatus(ss);
+  console.log("DEV tabs initialized and permissions verified!");
+}

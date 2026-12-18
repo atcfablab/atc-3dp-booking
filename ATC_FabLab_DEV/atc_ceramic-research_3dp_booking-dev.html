@@ -1,0 +1,1150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Printer Booking (DEV) | ATC Ceramic/Research Lab</title>
+    <style>
+        /* ==========================================
+           1. BASE PAGE & CONTAINER
+           ========================================== */
+        body {
+            margin: 0;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 30px;
+            color: #111827;
+        }
+
+        .booking-container {
+            max-width: 780px;
+            margin: 0 auto;
+            background: #ffffff;
+            border-radius: 25px;
+            padding: 36px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+        }
+
+        .top-nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .back-link {
+            text-decoration: none;
+            color: #374151;
+            font-size: 0.85rem;
+            font-weight: 700;
+            padding: 8px 14px;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            background: #fafafa;
+        }
+
+        .back-link:hover {
+            background: #f3f4f6;
+        }
+
+        /* ==========================================
+           2. PRINTER HEADER & STATUS BANNER
+           ========================================== */
+        .printer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .printer-header h1 {
+            margin: 0;
+            font-size: 1.75rem;
+        }
+
+        .printer-material {
+            margin: 4px 0 0 0;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #6b7280;
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            background: #ecfdf5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+        }
+
+        .status-pill.offline {
+            background: #fef2f2;
+            color: #991b1b;
+            border-color: #fecaca;
+        }
+
+        .dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #10b981;
+        }
+
+        .status-pill.offline .dot {
+            background: #ef4444;
+        }
+
+        /* ==========================================
+           3. DYNAMIC RULES & CLOSURE ALERTS
+           ========================================== */
+        .rules-box {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 16px;
+            padding: 18px 20px;
+            margin-bottom: 24px;
+        }
+
+        .rules-box h2 {
+            margin: 0 0 10px 0;
+            font-size: 1rem;
+        }
+
+        .rules-list {
+            margin: 0;
+            padding-left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            font-size: 0.88rem;
+            color: #374151;
+        }
+
+        .rules-box.needs-attention {
+            border-color: #d97706;
+            background: #fffbeb;
+        }
+
+        .rules-alert-tag {
+            display: none;
+            margin-bottom: 10px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            background: #fef3c7;
+            color: #92400e;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .ack-row {
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid #e5e7eb;
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .ack-row input[type="checkbox"] {
+            margin-top: 2px;
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        .alert-banner {
+            display: none;
+            padding: 14px 16px;
+            border-radius: 12px;
+            margin-bottom: 18px;
+            font-size: 0.88rem;
+            font-weight: 600;
+        }
+
+        .alert-closure {
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            color: #92400e;
+        }
+
+        .alert-error {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+        }
+
+        .alert-success {
+            background: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            color: #065f46;
+        }
+
+        /* ==========================================
+           4. FORM CONTROLS & SLOT CARDS
+           ========================================== */
+        .field-group {
+            margin-bottom: 18px;
+        }
+
+        .field-group label {
+            display: block;
+            font-size: 0.84rem;
+            font-weight: 700;
+            margin-bottom: 6px;
+            color: #111827;
+        }
+
+        .field-hint {
+            font-size: 0.76rem;
+            color: #6b7280;
+            margin-top: 4px;
+        }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="date"] {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 11px 13px;
+            border: 1px solid #d1d5db;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            background: #ffffff;
+        }
+
+        .member-block {
+            border: 1px solid #e5e7eb;
+            background: #f9fafb;
+            border-radius: 14px;
+            padding: 14px 16px;
+            margin-bottom: 12px;
+        }
+
+        .member-toggle {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.86rem;
+            font-weight: 700;
+            cursor: pointer;
+            margin: 0;
+        }
+
+        .member-toggle input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        .member-fields {
+            display: none;
+            margin-top: 12px;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .member-fields.open {
+            display: grid;
+        }
+
+        @media (max-width: 600px) {
+            .member-fields.open {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .slots-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 10px;
+            margin-top: 8px;
+        }
+
+        .slot-card {
+            border: 1.5px solid #d1d5db;
+            border-radius: 12px;
+            padding: 12px;
+            background: #ffffff;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .slot-card:hover:not(.disabled) {
+            border-color: #111827;
+            background: #f9fafb;
+        }
+
+        .slot-card.selected {
+            border-color: #111827;
+            background: #111827;
+            color: #ffffff;
+        }
+
+        .slot-card.disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: #f3f4f6;
+        }
+
+        .slot-time {
+            font-weight: 700;
+            font-size: 0.88rem;
+        }
+
+        .slot-meta {
+            font-size: 0.75rem;
+            opacity: 0.8;
+        }
+
+        .submit-btn {
+            width: 100%;
+            padding: 14px;
+            border-radius: 14px;
+            border: none;
+            background: #111827;
+            color: #ffffff;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 8px;
+        }
+
+        .submit-btn:disabled {
+            background: #9ca3af;
+            cursor: not-allowed;
+        }
+
+        .cancel-box {
+            margin-top: 28px;
+            padding-top: 22px;
+            border-top: 1px solid #e5e7eb;
+        }
+
+        .cancel-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .cancel-row input {
+            flex: 1;
+            min-width: 220px;
+        }
+
+        .secondary-btn {
+            padding: 11px 16px;
+            border-radius: 12px;
+            border: 1px solid #d1d5db;
+            background: #ffffff;
+            font-size: 0.85rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .lookup-results {
+            margin-top: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .lookup-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding: 12px 14px;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            background: #f9fafb;
+            font-size: 0.85rem;
+        }
+
+        .lookup-item-meta {
+            color: #4b5563;
+            font-size: 0.78rem;
+            margin-top: 2px;
+        }
+
+        .danger-btn {
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid #fecaca;
+            background: #fef2f2;
+            color: #991b1b;
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .danger-btn:hover {
+            background: #fee2e2;
+        }
+    </style>
+</head>
+<body>
+    <div class="booking-container">
+        <div class="top-nav">
+            <a class="back-link" href="atc_ceramic-research_3dp_index-dev.html">← Switch Printer</a>
+            <span style="font-size:0.78rem; color:#6b7280; font-weight:600;">ATC Ceramic / Research Lab (DEV)</span>
+        </div>
+
+        <div class="printer-header">
+            <div>
+                <h1 id="printer-title">Book 3D Printer</h1>
+                <p id="printer-material" class="printer-material">Clay</p>
+            </div>
+            <div id="printer-status-pill" class="status-pill">
+                <span class="dot"></span>
+                <span id="printer-status-text">Checking status...</span>
+            </div>
+        </div>
+
+        <!-- Dynamic Rules from Google Sheets Rules Tab -->
+        <div id="rules-box" class="rules-box">
+            <div id="rules-alert-tag" class="rules-alert-tag"></div>
+            <h2>Read Before Booking</h2>
+            <ul id="rules-list" class="rules-list">
+                <li>Loading lab guidelines...</li>
+            </ul>
+            <label class="ack-row" for="ack-rules">
+                <input type="checkbox" id="ack-rules" onchange="onRulesAckChange()">
+                <span>I have read the current lab guidelines for <span id="ack-printer-name">this printer</span>.</span>
+            </label>
+        </div>
+
+        <!-- Status / Closure / Suspension / Confirmation Messages -->
+        <div id="closure-banner" class="alert-banner alert-closure"></div>
+        <div id="feedback-banner" class="alert-banner"></div>
+
+        <!-- Booking Form -->
+        <form id="booking-form" onsubmit="submitBooking(event)">
+            <fieldset id="booking-fields" disabled style="border:none; margin:0; padding:0;">
+                <div class="field-group">
+                    <label for="booking-date">Select Date</label>
+                    <input type="date" id="booking-date" required onchange="onDateOrPrinterChange()">
+                    <div id="open-days-hint" class="field-hint">Loading open days...</div>
+                </div>
+
+                <div class="field-group">
+                    <label>Available Time Slots &amp; Prep Blocks</label>
+                    <div id="slots-container" class="slots-grid">
+                        <div class="field-hint">Select a date to load available slots.</div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label for="student-name">Your Full Name</label>
+                    <input type="text" id="student-name" required placeholder="First Last">
+                </div>
+
+                <div class="field-group">
+                    <label for="student-email">UARK Email</label>
+                    <input type="email" id="student-email" required placeholder="username@uark.edu" pattern=".+@uark\.edu$">
+                    <div class="field-hint">Must be a valid @uark.edu address. Strikes and 2-week suspensions apply per student email.</div>
+                </div>
+
+                <div class="field-group">
+                    <label id="group-section-label">Group Members (Optional)</label>
+                    <div id="group-section-hint" class="field-hint" style="margin-bottom:8px;">Optional for Super9; each checked member requires a first and last name and a valid @uark.edu email.</div>
+
+                    <!-- Group Member 1 -->
+                    <div class="member-block">
+                        <label class="member-toggle" for="add-member-1">
+                            <input type="checkbox" id="add-member-1" onchange="toggleGroupMember(1)">
+                            <span id="member-toggle-label-1">Check to add Group Member 1</span>
+                        </label>
+                        <div id="member-fields-1" class="member-fields">
+                            <div>
+                                <label for="member-name-1">Full Name</label>
+                                <input type="text" id="member-name-1" placeholder="First Last">
+                            </div>
+                            <div>
+                                <label for="member-email-1">UARK Email</label>
+                                <input type="email" id="member-email-1" placeholder="username@uark.edu" pattern=".+@uark\.edu$">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Group Member 2 -->
+                    <div id="member-block-2" class="member-block" style="display:none;">
+                        <label class="member-toggle" for="add-member-2">
+                            <input type="checkbox" id="add-member-2" onchange="toggleGroupMember(2)">
+                            <span>Check to add Group Member 2</span>
+                        </label>
+                        <div id="member-fields-2" class="member-fields">
+                            <div>
+                                <label for="member-name-2">Full Name</label>
+                                <input type="text" id="member-name-2" placeholder="First Last">
+                            </div>
+                            <div>
+                                <label for="member-email-2">UARK Email</label>
+                                <input type="email" id="member-email-2" placeholder="username@uark.edu" pattern=".+@uark\.edu$">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Group Member 3 -->
+                    <div id="member-block-3" class="member-block" style="display:none;">
+                        <label class="member-toggle" for="add-member-3">
+                            <input type="checkbox" id="add-member-3" onchange="toggleGroupMember(3)">
+                            <span>Check to add Group Member 3</span>
+                        </label>
+                        <div id="member-fields-3" class="member-fields">
+                            <div>
+                                <label for="member-name-3">Full Name</label>
+                                <input type="text" id="member-name-3" placeholder="First Last">
+                            </div>
+                            <div>
+                                <label for="member-email-3">UARK Email</label>
+                                <input type="email" id="member-email-3" placeholder="username@uark.edu" pattern=".+@uark\.edu$">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+
+            <button type="submit" id="submit-btn" class="submit-btn">Confirm Booking</button>
+        </form>
+
+        <!-- Look Up or Cancel Existing Bookings by Email -->
+        <div class="cancel-box">
+            <label for="cancel-email" style="display:block; font-size:0.84rem; font-weight:700; margin-bottom:6px;">Need to Look Up or Cancel a Booking?</label>
+            <div class="cancel-row">
+                <input type="email" id="cancel-email" placeholder="Enter your @uark.edu email to view your active booking(s)">
+                <button type="button" class="secondary-btn" onclick="lookupBookingsByEmail()">Look Up Bookings</button>
+            </div>
+            <div class="field-hint">Checks both primary bookings and group member emails. Canceling removes the event entirely from the system.</div>
+            <div id="lookup-results" class="lookup-results"></div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. CONFIGURATION & URL PRINTER PARAMETER
+        // ==========================================
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzvh5CShA23Nir00b0rLj1uvlXqG8nY58UtiC5wLKmHa9DH4l5KET86Ns9OWzhY4Ru_/exec";
+        const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const MAX_GROUP_MEMBERS = 3;
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const rawPrinter = (urlParams.get("printer") || "Super9").trim();
+        const SELECTED_PRINTER = (rawPrinter.toLowerCase() === "scara") ? "SCARA" : "Super9";
+
+        const rawMaterial = (urlParams.get("material") || "").trim();
+        const SELECTED_MATERIAL = rawMaterial
+            ? rawMaterial.charAt(0).toUpperCase() + rawMaterial.slice(1).toLowerCase()
+            : (SELECTED_PRINTER === "SCARA" ? "Wood" : "Clay");
+
+        let printerStatus = { super9: "Online", scara: "Online" };
+        let labConfig = { schedule: [], openDays: {}, closures: [], rules: [] };
+        let activeBookings = [];
+        let selectedSlots = new Set();
+
+        document.addEventListener("DOMContentLoaded", () => {
+            document.title = `Book ${SELECTED_PRINTER} (DEV) | ATC Ceramic/Research Lab`;
+            document.getElementById("printer-title").innerText = `Book ${SELECTED_PRINTER}`;
+            document.getElementById("printer-material").innerText = SELECTED_MATERIAL;
+
+            applyPrinterGroupRequirements();
+
+            const dateInput = document.getElementById("booking-date");
+            dateInput.min = new Date().toLocaleDateString("en-CA");
+
+            initBookingPage();
+        });
+
+        // ==========================================
+        // 2. INITIAL DATA LOAD
+        // ==========================================
+        async function initBookingPage() {
+            try {
+                const [statRes, cfgRes, histRes] = await Promise.all([
+                    fetch(`${SCRIPT_URL}?action=getStatus&t=${Date.now()}`),
+                    fetch(`${SCRIPT_URL}?action=getConfig&t=${Date.now()}`),
+                    fetch(`${SCRIPT_URL}?action=getHistory&t=${Date.now()}`)
+                ]);
+
+                const statJson = await statRes.json();
+                printerStatus = {
+                    super9: statJson.super9 || "Online",
+                    scara: statJson.scara || "Online"
+                };
+
+                const cfgJson = await cfgRes.json();
+                labConfig = {
+                    schedule: Array.isArray(cfgJson.schedule) ? cfgJson.schedule : [],
+                    openDays: cfgJson.openDays || {},
+                    closures: Array.isArray(cfgJson.closures) ? cfgJson.closures : [],
+                    rules: Array.isArray(cfgJson.rules) ? cfgJson.rules : []
+                };
+
+                const histJson = await histRes.json();
+                activeBookings = Array.isArray(histJson) ? histJson : [];
+
+                renderPrinterStatus();
+                renderRules();
+                renderOpenDaysHint();
+                renderSlotsForSelectedDate();
+            } catch (err) {
+                console.error(err);
+                showFeedback("error", "Unable to load schedule configuration. Please refresh and try again.");
+            }
+        }
+
+        // ==========================================
+        // 3. STATUS, RULES & OPEN DAYS RENDERERS
+        // ==========================================
+        function isPrinterOnline() {
+            const key = SELECTED_PRINTER.toLowerCase();
+            return (printerStatus[key] || "Online") === "Online";
+        }
+
+        function renderPrinterStatus() {
+            const online = isPrinterOnline();
+            const pill = document.getElementById("printer-status-pill");
+            const text = document.getElementById("printer-status-text");
+            const submitBtn = document.getElementById("submit-btn");
+
+            pill.className = online ? "status-pill" : "status-pill offline";
+            text.innerText = online ? `${SELECTED_PRINTER} Online` : `${SELECTED_PRINTER} Offline`;
+            submitBtn.disabled = !online;
+
+            if (!online) {
+                showFeedback("error", `${SELECTED_PRINTER} is currently marked Offline by lab staff.`);
+            }
+        }
+
+        function getRulesSignature(rulesArray) {
+            return rulesArray.map(r => `${r.order || 1}:${r.printer}:${r.text}`).join("||");
+        }
+
+        function setBookingFormUnlocked(unlocked) {
+            const fieldset = document.getElementById("booking-fields");
+            if (fieldset) fieldset.disabled = !unlocked;
+        }
+
+        function onRulesAckChange() {
+            const checkbox = document.getElementById("ack-rules");
+            const ackPrinterSpan = document.getElementById("ack-printer-name");
+            if (ackPrinterSpan) ackPrinterSpan.innerText = SELECTED_PRINTER;
+
+            const checked = Boolean(checkbox && checkbox.checked);
+            setBookingFormUnlocked(checked);
+
+            const matchingRules = (labConfig.rules || [])
+                .filter(r => r.active && (r.printer === "All" || r.printer === SELECTED_PRINTER))
+                .sort((a, b) => (a.order || 1) - (b.order || 1));
+            const sig = matchingRules.length ? getRulesSignature(matchingRules) : "DEFAULT_RULES";
+
+            if (checked) {
+                localStorage.setItem(`atc_rules_sig_${SELECTED_PRINTER}`, sig);
+                document.getElementById("rules-box").classList.remove("needs-attention");
+                document.getElementById("rules-alert-tag").style.display = "none";
+            }
+        }
+
+        function renderRules() {
+            const listEl = document.getElementById("rules-list");
+            const matchingRules = (labConfig.rules || [])
+                .filter(r => r.active && (r.printer === "All" || r.printer === SELECTED_PRINTER))
+                .sort((a, b) => (a.order || 1) - (b.order || 1));
+
+            if (!matchingRules.length) {
+                listEl.innerHTML = `<li>Follow standard ATC lab safety, material prep, and cleanup guidelines.</li>`;
+            } else {
+                listEl.innerHTML = matchingRules.map(r => `<li>${r.text}</li>`).join("");
+            }
+
+            const sig = matchingRules.length ? getRulesSignature(matchingRules) : "DEFAULT_RULES";
+            const storageKey = `atc_rules_sig_${SELECTED_PRINTER}`;
+            const previousSig = localStorage.getItem(storageKey);
+            const checkbox = document.getElementById("ack-rules");
+            const alertTag = document.getElementById("rules-alert-tag");
+            const rulesBox = document.getElementById("rules-box");
+
+            const ackPrinterSpan = document.getElementById("ack-printer-name");
+            if (ackPrinterSpan) ackPrinterSpan.innerText = SELECTED_PRINTER;
+
+            if (!previousSig) {
+                alertTag.innerText = `Welcome — please review the ${SELECTED_PRINTER} guidelines and check the box below to unlock booking.`;
+                alertTag.style.display = "block";
+                rulesBox.classList.add("needs-attention");
+                if (checkbox) checkbox.checked = false;
+                setBookingFormUnlocked(false);
+            } else if (previousSig !== sig) {
+                alertTag.innerText = `Lab guidelines for ${SELECTED_PRINTER} were recently updated — please review and re-confirm below.`;
+                alertTag.style.display = "block";
+                rulesBox.classList.add("needs-attention");
+                if (checkbox) checkbox.checked = false;
+                setBookingFormUnlocked(false);
+            } else {
+                alertTag.style.display = "none";
+                rulesBox.classList.remove("needs-attention");
+                if (checkbox) checkbox.checked = true;
+                setBookingFormUnlocked(true);
+            }
+        }
+
+        function getOpenDaysForPrinter() {
+            return labConfig.openDays[SELECTED_PRINTER] || [false, true, false, true, false, true, false];
+        }
+
+        function renderOpenDaysHint() {
+            const openArr = getOpenDaysForPrinter();
+            const openLabels = DAY_NAMES.filter((_, idx) => Boolean(openArr[idx]));
+            const hintEl = document.getElementById("open-days-hint");
+            hintEl.innerText = openLabels.length
+                ? `Open days for ${SELECTED_PRINTER}: ${openLabels.join(", ")}`
+                : `${SELECTED_PRINTER} currently has no weekly open days enabled.`;
+        }
+
+        // ==========================================
+        // 4. CLOSURE CHECKS & SLOT GENERATION
+        // ==========================================
+        function onDateOrPrinterChange() {
+            selectedSlots.clear();
+            renderSlotsForSelectedDate();
+        }
+
+        function getMatchingClosures(dateStr) {
+            if (!dateStr) return [];
+            return (labConfig.closures || []).filter(c => {
+                const printerMatch = !c.printer || c.printer === "All" || c.printer === SELECTED_PRINTER;
+                if (!printerMatch) return false;
+                const start = (c.startDate || "").replace(/'/g, "").trim();
+                const end = (c.endDate || start).replace(/'/g, "").trim();
+                return start && end && dateStr >= start && dateStr <= end;
+            });
+        }
+
+        function isSlotBlockedByClosure(slotStr, closures) {
+            for (const c of closures) {
+                const blocked = (c.blockedSlots || "All Day").trim();
+                if (blocked.toLowerCase() === "all day") return true;
+                const parts = blocked.split(",").map(s => s.trim());
+                if (parts.includes(slotStr)) return true;
+            }
+            return false;
+        }
+
+        function slotMatchesDay(daysField, dayShortName) {
+            const raw = (daysField || "All").trim();
+            if (!raw || raw.toLowerCase() === "all") return true;
+            const allowed = raw.split(",").map(d => d.trim().slice(0, 3).toLowerCase());
+            return allowed.includes(dayShortName.toLowerCase());
+        }
+
+        function renderSlotsForSelectedDate() {
+            const container = document.getElementById("slots-container");
+            const closureBanner = document.getElementById("closure-banner");
+            const dateStr = document.getElementById("booking-date").value;
+
+            closureBanner.style.display = "none";
+            closureBanner.innerText = "";
+
+            if (!dateStr) {
+                container.innerHTML = `<div class="field-hint">Select a date to load available slots.</div>`;
+                return;
+            }
+
+            const dateObj = new Date(dateStr + "T00:00:00");
+            if (isNaN(dateObj.getTime())) {
+                container.innerHTML = `<div class="field-hint">Invalid date selected.</div>`;
+                return;
+            }
+
+            const dayIdx = dateObj.getDay();
+            const dayName = DAY_NAMES[dayIdx];
+            const openArr = getOpenDaysForPrinter();
+
+            const closures = getMatchingClosures(dateStr);
+            const hasFullDayClosure = closures.some(c => (c.blockedSlots || "All Day").trim().toLowerCase() === "all day");
+
+            if (hasFullDayClosure) {
+                const reasons = closures.map(c => c.reason || "Lab Closed").join(" · ");
+                closureBanner.innerText = `Closed on ${dateStr} (${SELECTED_PRINTER}): ${reasons}`;
+                closureBanner.style.display = "block";
+                container.innerHTML = `<div class="field-hint">No slots available due to lab closure.</div>`;
+                return;
+            }
+
+            if (!openArr[dayIdx]) {
+                closureBanner.innerText = `${SELECTED_PRINTER} is not scheduled to open on ${dayName}s (${dateStr}).`;
+                closureBanner.style.display = "block";
+                container.innerHTML = `<div class="field-hint">Choose an open day for ${SELECTED_PRINTER}.</div>`;
+                return;
+            }
+
+            if (closures.length > 0) {
+                const partialNotes = closures.map(c => `${c.blockedSlots} (${c.reason || "Blocked"})`).join("; ");
+                closureBanner.innerText = `Partial closure notice on ${dateStr}: ${partialNotes}`;
+                closureBanner.style.display = "block";
+            }
+
+            const nowHour = new Date().getHours();
+            const isToday = dateStr === new Date().toLocaleDateString("en-CA");
+
+            const daySlots = (labConfig.schedule || []).filter(s =>
+                s.active &&
+                s.printer === SELECTED_PRINTER &&
+                slotMatchesDay(s.days, dayName)
+            );
+
+            if (!daySlots.length) {
+                container.innerHTML = `<div class="field-hint">No active time slots configured for ${SELECTED_PRINTER} on ${dayName}.</div>`;
+                return;
+            }
+
+            container.innerHTML = "";
+
+            daySlots.forEach(s => {
+                const bookedCount = activeBookings.filter(b => {
+                    const bDate = (b.date || "").toString().replace(/'/g, "").trim();
+                    const bTime = (b.time || "").toString().replace(/'/g, "").trim();
+                    const bPrinter = (b.printer || "").toString().trim();
+                    return bDate === dateStr && bPrinter === SELECTED_PRINTER && bTime.includes(s.slot);
+                }).length;
+
+                const capacity = parseInt(s.capacity, 10) || 1;
+                const remaining = Math.max(0, capacity - bookedCount);
+                const blockedByClosure = isSlotBlockedByClosure(s.slot, closures);
+                const blockedByPriority = (s.priorityHour !== null && s.priorityHour !== undefined && !isNaN(s.priorityHour))
+                    ? (isToday && nowHour < Number(s.priorityHour))
+                    : false;
+
+                const isDisabled = !isPrinterOnline() || blockedByClosure || blockedByPriority || remaining <= 0;
+
+                const card = document.createElement("div");
+                card.className = "slot-card" +
+                    (isDisabled ? " disabled" : "") +
+                    (selectedSlots.has(s.slot) ? " selected" : "");
+
+                let statusLabel = `${remaining} of ${capacity} open`;
+                if (blockedByClosure) statusLabel = "Blocked (Closure)";
+                else if (blockedByPriority) statusLabel = `Opens at ${s.priorityHour}:00`;
+                else if (remaining <= 0) statusLabel = "Full";
+
+                card.innerHTML = `
+                    <div class="slot-time">${s.slot}</div>
+                    <div class="slot-meta">${s.type || "Print"} · ${statusLabel}</div>
+                `;
+
+                if (!isDisabled) {
+                    card.onclick = () => {
+                        if (selectedSlots.has(s.slot)) selectedSlots.delete(s.slot);
+                        else selectedSlots.add(s.slot);
+                        renderSlotsForSelectedDate();
+                    };
+                }
+
+                container.appendChild(card);
+            });
+        }
+
+        // ==========================================
+        // 5. GROUP MEMBER TOGGLES, VALIDATION & BOOKING
+        // ==========================================
+        function applyPrinterGroupRequirements() {
+            const isScara = SELECTED_PRINTER === "SCARA";
+            const labelEl = document.getElementById("group-section-label");
+            const hintEl = document.getElementById("group-section-hint");
+            const toggleLabel1 = document.getElementById("member-toggle-label-1");
+            const cb1 = document.getElementById("add-member-1");
+
+            if (labelEl) {
+                labelEl.innerText = isScara
+                    ? "Group Members (Required — At Least 1)"
+                    : "Group Members (Optional)";
+            }
+
+            if (hintEl) {
+                hintEl.innerText = isScara
+                    ? "SCARA requires at least 1 group member with a first and last name and a valid @uark.edu email."
+                    : "Optional for Super9. Each checked member requires a first and last name and a valid @uark.edu email.";
+            }
+
+            if (toggleLabel1) {
+                toggleLabel1.innerText = isScara
+                    ? "Group Member 1 (Required for SCARA)"
+                    : "Check to add Group Member 1";
+            }
+
+            if (isScara && cb1) {
+                cb1.checked = true;
+                toggleGroupMember(1);
+            }
+        }
+
+        function toggleGroupMember(index) {
+            const checkbox = document.getElementById(`add-member-${index}`);
+            const fields = document.getElementById(`member-fields-${index}`);
+            const nameInput = document.getElementById(`member-name-${index}`);
+            const emailInput = document.getElementById(`member-email-${index}`);
+            let checked = Boolean(checkbox && checkbox.checked);
+
+            if (index === 1 && SELECTED_PRINTER === "SCARA" && !checked) {
+                checkbox.checked = true;
+                checked = true;
+                showFeedback("error", "SCARA bookings require at least 1 group member.");
+            }
+
+            if (fields) fields.classList.toggle("open", checked);
+
+            if (!checked) {
+                if (nameInput) nameInput.value = "";
+                if (emailInput) emailInput.value = "";
+
+                for (let i = index + 1; i <= MAX_GROUP_MEMBERS; i++) {
+                    const nextCb = document.getElementById(`add-member-${i}`);
+                    const nextBlock = document.getElementById(`member-block-${i}`);
+                    const nextFields = document.getElementById(`member-fields-${i}`);
+                    const nextName = document.getElementById(`member-name-${i}`);
+                    const nextEmail = document.getElementById(`member-email-${i}`);
+
+                    if (nextCb) nextCb.checked = false;
+                    if (nextFields) nextFields.classList.remove("open");
+                    if (nextName) nextName.value = "";
+                    if (nextEmail) nextEmail.value = "";
+                    if (nextBlock) nextBlock.style.display = "none";
+                }
+            } else if (index < MAX_GROUP_MEMBERS) {
+                const nextBlock = document.getElementById(`member-block-${index + 1}`);
+                if (nextBlock) nextBlock.style.display = "block";
+            }
+        }
+
+        function resetGroupMembersUI() {
+            for (let i = 1; i <= MAX_GROUP_MEMBERS; i++) {
+                const cb = document.getElementById(`add-member-${i}`);
+                const block = document.getElementById(`member-block-${i}`);
+                const fields = document.getElementById(`member-fields-${i}`);
+                const nameInput = document.getElementById(`member-name-${i}`);
+                const emailInput = document.getElementById(`member-email-${i}`);
+
+                if (cb) cb.checked = false;
+                if (fields) fields.classList.remove("open");
+                if (nameInput) nameInput.value = "";
+                if (emailInput) emailInput.value = "";
+                if (block) block.style.display = (i === 1) ? "block" : "none";
+            }
+            applyPrinterGroupRequirements();
+        }
+
+        function collectAndValidateGroupMembers() {
+            const checkedIndices = [];
+            for (let i = 1; i <= MAX_GROUP_MEMBERS; i++) {
+                const cb = document.getElementById(`add-member-${i}`);
+                if (cb && cb.checked) checkedIndices.push(i);
+            }
+
+            if (SELECTED_PRINTER === "SCARA" && checkedIndices.length === 0) {
+                return { error: "SCARA bookings require at least 1 group member (first and last name + @uark.edu email)." };
+            }
+
+            const entries = [];
+            for (const i of checkedIndices) {
+                const mName = (document.getElementById(`member-name-${i}`)?.value || "").trim();
+                const mEmail = (document.getElementById(`member-email-${i}`)?.value || "").trim().toLowerCase();
+
+                const mNameParts = mName.split(/\s+/).filter(Boolean);
+                if (mNameParts.length < 2) {
+                    return { error: `Group Member ${i}: please enter both first and last name.` };
+                }
+
+                if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(mEmail)) {
+                    return { error: `Group Member ${i}: please enter a valid @uark.edu email address.` };
+                }
+
+                entries.push(`${mName} ${mEmail}`);
+            }
+
+            return { groupString: entries.join(", ") };
+        }
+
+        async function submitBooking(event) {
+            event.preventDefault();
+            hideFeedback();
+
+            if (!isPrinterOnline()) {
+                showFeedback("error", `${SELECTED_PRINTER} is currently Offline.`);
+                return;
+            }
+
+            const ackCheckbox = document.getElementById("ack-rules");
+            if (ackCheckbox && !ackCheckbox.checked) {
+                showFeedback("error", "Please confirm you have read the current lab guidelines before booking.");
+                return;
+            }
+
+            const date = document.getElementById("booking-date").value;
+            const name = document.getElementById("student-name").value.trim();
+            const nameParts = name.split(/\s+/).filter(part => part.length > 0);
+            if (nameParts.length < 2) {
+                showFeedback("error", "Please enter both your first and last name (e.g., Jane Doe).");
+                return;
+            }
+
+            const email = document.getElementById("student-email").value.trim().toLowerCase();
+            if (!/^[a-z0-9._%+-]+@uark\.edu$/i.test(email)) {
+                showFeedback("error", "Please enter a valid @uark.edu email address.");
+                return;
+            }
+
+            const groupResult = collectAndValidateGroupMembers();
+            if (groupResult.error) {
+                showFeedback("error", groupResult.error);
+                return;
+            }
+            const group = groupResult.groupString;
+
+            if (!date) {
+                showFeedback("error", "Please choose a booking date.");
+                return;
+            }
+
+            if (selectedSlots.size === 0) {
+                showFeedback("error", "Please select at least one available time slot.");
+                return;
+            }
+
+            const submitBtn = document.getElementById("submit-btn");
+            submitBtn.disabled = true;
+            submitBtn.innerText = "Submitting...";
+
+            try {
+                const payload = {
+                    action: "book",
+                    printer: SELECTED_PRINTER,
+                    date,
+                    time: Array.from(selectedSlots).join(", "),
+                    name,
+                    email,
+                    group
+                };
+
+                const res = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+                const result = await res.json();
+
+                if (result.status === "success") {
+                    showFeedback("success", `Confirmed ${SELECTED_PRINTER} booking on ${date} (${payload.time}) for ${name}.`);
+                    selectedSlots.clear();
+                    document.getElementById("booking-form").reset();
+                    document.getElementById("booking-date").value = date;
+                    resetGroupMembersUI();
+                    await initBookingPage();
+                } else {
+                    showFeedback("error", result.message || "Could not complete booking.");
+                }
+            } catch (err) {
+                console.error(err);
+                showFeedback("error", "Network error while submitting booking.");
+            } finally {
+                submitBtn.disabled = !isPrinterOnline();
+                submitBtn.innerText = "Confirm Booking";
+            }
+        }
+
+        // ==========================================
+        // 6. LOOKUP & TEAMMATE-AUTHORIZED CANCEL
+        // ==========================================
+        function lookupBookingsByEmail() {
+            hideFeedback();
+            const targetEmail = document.getElementById("cancel-email").value.trim().toLowerCase();
+            const resultsEl = document.getElementById("lookup-results");
+            resultsEl.innerHTML = "";
+
+            if (!targetEmail) {
+                showFeedback("error", "Enter your @uark.edu email address to look up your bookings.");
+                return;
+            }
+
+            const matches = activeBookings.filter(b => {
+                const primaryEmail = (b.email || "").toString().toLowerCase().trim();
+                const groupText = (b.group || "").toString().toLowerCase();
+                const groupEmails = groupText.match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || [];
+                return primaryEmail === targetEmail || groupEmails.includes(targetEmail);
+            });
+
+            if (matches.length === 0) {
+                resultsEl.innerHTML = `<div class="field-hint" style="color:#991b1b;">No active bookings found for ${targetEmail}.</div>`;
+                return;
+            }
+
+            resultsEl.innerHTML = matches.map(b => {
+                const groupLine = b.group
+                    ? `<div class="lookup-item-meta">Group: ${b.group}</div>`
+                    : "";
+                return `
+                    <div class="lookup-item">
+                        <div>
+                            <strong>${b.printer || "Printer"}</strong> · ${b.date} · ${b.time}
+                            <div class="lookup-item-meta">Booked by: ${b.name || "Unknown"} (${b.email || ""})</div>
+                            ${groupLine}
+                        </div>
+                        <button type="button" class="danger-btn" onclick="cancelBookingById('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${(b.time || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Cancel</button>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        async function cancelBookingById(bookingId, date, time, targetEmail) {
+            hideFeedback();
+            if (!confirm(`Cancel your booking on ${date} (${time})?`)) return;
+
+            try {
+                const res = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "cancel",
+                        id: bookingId,
+                        email: targetEmail
+                    })
+                });
+                const result = await res.json();
+                if (result.status === "success") {
+                    showFeedback("success", `Canceled booking for ${targetEmail} (${date} · ${time}).`);
+                    await initBookingPage();
+                    lookupBookingsByEmail();
+                } else {
+                    showFeedback("error", result.message || "Could not cancel booking.");
+                }
+            } catch (err) {
+                console.error(err);
+                showFeedback("error", "Error canceling booking.");
+            }
+        }
+
+        function showFeedback(type, message) {
+            const banner = document.getElementById("feedback-banner");
+            banner.className = "alert-banner " + (type === "success" ? "alert-success" : "alert-error");
+            banner.innerText = message;
+            banner.style.display = "block";
+        }
+
+        function hideFeedback() {
+            const banner = document.getElementById("feedback-banner");
+            banner.style.display = "none";
+            banner.innerText = "";
+        }
+    </script>
+</body>
+</html>
