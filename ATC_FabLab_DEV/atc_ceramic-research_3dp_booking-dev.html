@@ -1472,6 +1472,8 @@
             submitBtn.disabled = true;
             submitBtn.innerText = "Submitting...";
 
+            const preBookDecision = pendingPrepDecisionForSubmit; // set when pre-book modal resolves: 'accepted_first' | 'accepted_both' | 'declined' | null
+
             try {
                 const payload = {
                     action: "book",
@@ -1499,27 +1501,30 @@
                     await initBookingPage();
 
                     if (pendingPreBookDecline && pendingPreBookDecline.dateStr === date) {
-                        const createdPrep = activeBookings.find(b =>
-                            (b.printer || "").trim() === "Super9" &&
-                            (b.date || "").toString().replace(/'/g, "").trim() === date &&
-                            (b.email || "").toString().trim().toLowerCase() === email &&
-                            submittedSlots.some(slotName => (b.time || "").includes(slotName))
-                        );
-                        if (createdPrep) {
-                            await fetch(SCRIPT_URL, {
-                                method: "POST",
-                                body: JSON.stringify({
-                                    action: "setPrepPriority",
-                                    id: createdPrep.id,
-                                    email,
-                                    decision: "declined"
-                                })
-                            });
-                            await initBookingPage();
-                        }
-                        pendingPreBookDecline = null;
-                    } else if (bookedClayPrep) {
-                        maybeOpenPrepPriorityModal(true, email);
+    const createdPrep = activeBookings.find(b =>
+        (b.printer || "").trim() === "Super9" &&
+        (b.date || "").toString().replace(/'/g, "").trim() === date &&
+        (b.email || "").toString().trim().toLowerCase() === email &&
+        submittedSlots.some(slotName => (b.time || "").includes(slotName))
+    );
+    if (createdPrep) {
+        await fetch(SCRIPT_URL, {
+            method: "POST",
+            body: JSON.stringify({
+                action: "setPrepPriority",
+                id: createdPrep.id,
+                email,
+                decision: "declined"
+            })
+        });
+        await initBookingPage();
+    }
+    pendingPreBookDecline = null;
+} else if (bookedClayPrep && !preBookDecision) {
+    // Only prompt post-booking if they somehow submitted Clay Prep without going through the pre-book modal
+    maybeOpenPrepPriorityModal(true, email);
+}
+pendingPrepDecisionForSubmit = null;
                     }
                 } else {
                     showFeedback("booking", "error", result.message || "Could not complete booking.");
