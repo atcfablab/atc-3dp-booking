@@ -295,9 +295,14 @@
         }
 
         .slot-card.disabled {
-            opacity: 0.5;
+            opacity: 0.55;
             cursor: not-allowed;
             background: #f3f4f6;
+        }
+
+        .slot-card.priority-eligible {
+            border-color: #0284c7;
+            background: #f0f9ff;
         }
 
         .slot-time {
@@ -307,7 +312,7 @@
 
         .slot-meta {
             font-size: 0.75rem;
-            opacity: 0.8;
+            opacity: 0.85;
         }
 
         .submit-btn {
@@ -381,6 +386,12 @@
             margin-top: 2px;
         }
 
+        .lookup-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
         .danger-btn {
             padding: 8px 12px;
             border-radius: 10px;
@@ -394,6 +405,63 @@
 
         .danger-btn:hover {
             background: #fee2e2;
+        }
+
+        /* ==========================================
+           5. CLAY PREP PRIORITY POPUP MODAL
+           ========================================== */
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(17, 24, 39, 0.55);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-card {
+            background: #ffffff;
+            border-radius: 20px;
+            max-width: 500px;
+            width: 100%;
+            padding: 26px;
+            box-shadow: 0 20px 45px rgba(0,0,0,0.2);
+        }
+
+        .modal-card h3 {
+            margin: 0 0 8px 0;
+            font-size: 1.2rem;
+        }
+
+        .modal-card p {
+            margin: 0 0 14px 0;
+            font-size: 0.9rem;
+            color: #374151;
+            line-height: 1.45;
+        }
+
+        .modal-slots-box {
+            background: #f0f9ff;
+            border: 1px solid #bae6fd;
+            border-radius: 12px;
+            padding: 12px 14px;
+            font-size: 0.85rem;
+            color: #0369a1;
+            font-weight: 700;
+            margin-bottom: 18px;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: flex-end;
         }
     </style>
 </head>
@@ -446,6 +514,7 @@
                     <div id="slots-container" class="slots-grid">
                         <div class="field-hint">Select a date to load available slots.</div>
                     </div>
+                    <div class="field-hint">Clay Prep bookings unlock priority for the next two Print slots on that date; those slots remain locked until Clay Prep is booked or declined.</div>
                 </div>
 
                 <div class="field-group">
@@ -455,7 +524,7 @@
 
                 <div class="field-group">
                     <label for="student-email">UARK Email</label>
-                    <input type="email" id="student-email" required placeholder="username@uark.edu" pattern=".+@uark\.edu$">
+                    <input type="email" id="student-email" required placeholder="username@uark.edu" pattern=".+@uark\.edu$" onchange="onStudentEmailChange()" onblur="onStudentEmailChange()">
                     <div class="field-hint">Must be a valid @uark.edu address. Strikes and 2-week suspensions apply per student email.</div>
                 </div>
 
@@ -534,6 +603,22 @@
         </div>
     </div>
 
+    <!-- Clay Prep Priority Accept/Reject Modal -->
+    <div id="prep-priority-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="prep-modal-title">
+        <div class="modal-card">
+            <h3 id="prep-modal-title">Clay Prep Priority Print Slots</h3>
+            <p id="prep-modal-desc">
+                You have a Clay Prep booking on this date. Would you like to accept priority for the next two Print slots, or reject them so the rest of the class can book them early?
+            </p>
+            <div id="prep-modal-slots" class="modal-slots-box">Loading reserved Print slots...</div>
+            <div class="modal-actions">
+                <button type="button" class="danger-btn" onclick="respondToPrepPriority('reject')">Reject &amp; Open to Class</button>
+                <button type="button" class="secondary-btn" onclick="closePrepModal()">Decide Later</button>
+                <button type="button" class="submit-btn" style="width:auto; margin:0; padding:10px 18px;" onclick="respondToPrepPriority('accept')">Accept Priority Slots</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         // ==========================================
         // 1. CONFIGURATION & URL PRINTER PARAMETER
@@ -555,6 +640,8 @@
         let labConfig = { schedule: [], openDays: {}, closures: [], rules: [] };
         let activeBookings = [];
         let selectedSlots = new Set();
+        let pendingPrepModalContext = null;
+        const dismissedModalKeys = new Set();
 
         document.addEventListener("DOMContentLoaded", () => {
             document.title = `Book ${SELECTED_PRINTER} (DEV) | ATC Ceramic/Research Lab`;
@@ -715,11 +802,175 @@
         }
 
         // ==========================================
-        // 4. CLOSURE CHECKS & SLOT GENERATION
+        // 4. CLOSURE CHECKS, CLAY PREP PRIORITY & SLOTS
         // ==========================================
         function onDateOrPrinterChange() {
             selectedSlots.clear();
             renderSlotsForSelectedDate();
+            maybeOpenPrepPriorityModal();
+        }
+
+        function onStudentEmailChange() {
+            renderSlotsForSelectedDate();
+            maybeOpenPrepPriorityModal();
+        }
+
+        function extractEmails(text) {
+            return ((text || "").toString().toLowerCase().match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || []);
+        }
+
+        function getClayPrepPriorityState(dateStr, daySlots) {
+            const heldPrintSlots = new Set();
+            const eligibleEmails = new Set();
+            const matchingPrepBookings = [];
+
+            const prepSlots = daySlots.filter(s => (s.type || "").toLowerCase().includes("prep"));
+            const printSlots = daySlots.filter(s => !(s.type || "").toLowerCase().includes("prep"));
+
+            prepSlots.forEach(prepSlot => {
+                const prepBookings = activeBookings.filter(b => {
+                    const bDate = (b.date || "").toString().replace(/'/g, "").trim();
+                    const bTime = (b.time || "").toString().replace(/'/g, "").trim();
+                    const bPrinter = (b.printer || "").toString().trim();
+                    return bDate === dateStr && bPrinter === SELECTED_PRINTER && bTime.includes(prepSlot.slot);
+                });
+
+                if (prepBookings.length === 0) return;
+
+                const prepIdx = daySlots.findIndex(s => s.slot === prepSlot.slot);
+                const followingPrintSlots = daySlots
+                    .slice(prepIdx + 1)
+                    .filter(s => !(s.type || "").toLowerCase().includes("prep"))
+                    .slice(0, 2);
+
+                prepBookings.forEach(b => {
+                    const notes = (b.notes || "").toString();
+                    const isDeclined = notes.includes("[PREP_PRIORITY_DECLINED]");
+                    const isAccepted = notes.includes("[PREP_PRIORITY_ACCEPTED]");
+                    matchingPrepBookings.push({ booking: b, prepSlot, followingPrintSlots, isDeclined, isAccepted });
+
+                    if (!isDeclined) {
+                        followingPrintSlots.forEach(ps => heldPrintSlots.add(ps.slot));
+                        extractEmails(b.email).forEach(em => eligibleEmails.add(em));
+                        extractEmails(b.group).forEach(em => eligibleEmails.add(em));
+                    }
+                });
+            });
+
+            // Also keep any Print slot that has a Clay Prep slot before it on that day locked until Clay Prep is booked
+            const unbookedLockedPrintSlots = new Set();
+            const hasAnyPrepBooking = matchingPrepBookings.length > 0;
+            if (!hasAnyPrepBooking && prepSlots.length > 0) {
+                const firstPrepIdx = daySlots.findIndex(s => (s.type || "").toLowerCase().includes("prep"));
+                daySlots
+                    .slice(firstPrepIdx + 1)
+                    .filter(s => !(s.type || "").toLowerCase().includes("prep"))
+                    .slice(0, 2)
+                    .forEach(ps => unbookedLockedPrintSlots.add(ps.slot));
+            }
+
+            return {
+                heldPrintSlots,
+                unbookedLockedPrintSlots,
+                eligibleEmails,
+                matchingPrepBookings,
+                printSlots
+            };
+        }
+
+        function maybeOpenPrepPriorityModal(forceShow = false) {
+            const dateStr = document.getElementById("booking-date").value;
+            if (!dateStr) return;
+
+            const dateObj = new Date(dateStr + "T00:00:00");
+            if (isNaN(dateObj.getTime())) return;
+            const dayName = DAY_NAMES[dateObj.getDay()];
+
+            const daySlots = (labConfig.schedule || []).filter(s =>
+                s.active &&
+                s.printer === SELECTED_PRINTER &&
+                slotMatchesDay(s.days, dayName)
+            );
+
+            const priorityState = getClayPrepPriorityState(dateStr, daySlots);
+            const currentEmail = (document.getElementById("student-email").value || "").trim().toLowerCase();
+            const lookupEmail = (document.getElementById("cancel-email").value || "").trim().toLowerCase();
+            const activeEmail = currentEmail || lookupEmail;
+
+            const candidate = priorityState.matchingPrepBookings.find(item => {
+                const emails = new Set([
+                    ...extractEmails(item.booking.email),
+                    ...extractEmails(item.booking.group)
+                ]);
+                return activeEmail && emails.has(activeEmail) && !item.isDeclined;
+            });
+
+            if (!candidate || candidate.followingPrintSlots.length === 0) return;
+
+            const modalKey = `${candidate.booking.id}_${dateStr}_${activeEmail}`;
+            if (!forceShow && dismissedModalKeys.has(modalKey)) return;
+
+            pendingPrepModalContext = {
+                modalKey,
+                bookingId: candidate.booking.id,
+                dateStr,
+                email: activeEmail,
+                slots: candidate.followingPrintSlots.map(s => s.slot)
+            };
+
+            document.getElementById("prep-modal-desc").innerText =
+                `You (${activeEmail}) are listed on a Clay Prep booking for ${SELECTED_PRINTER} on ${dateStr}. Accept priority to hold/select the next two Print slots, or reject them so the rest of the class can book them early.`;
+            document.getElementById("prep-modal-slots").innerText =
+                `Reserved Print Slots: ${pendingPrepModalContext.slots.join(" · ")}`;
+            document.getElementById("prep-priority-modal").classList.add("open");
+        }
+
+        function closePrepModal() {
+            if (pendingPrepModalContext) {
+                dismissedModalKeys.add(pendingPrepModalContext.modalKey);
+            }
+            pendingPrepModalContext = null;
+            document.getElementById("prep-priority-modal").classList.remove("open");
+        }
+
+        async function respondToPrepPriority(decision) {
+            if (!pendingPrepModalContext) return;
+            const ctx = pendingPrepModalContext;
+
+            if (decision === "accept") {
+                ctx.slots.forEach(slotName => selectedSlots.add(slotName));
+                dismissedModalKeys.add(ctx.modalKey);
+                document.getElementById("prep-priority-modal").classList.remove("open");
+                pendingPrepModalContext = null;
+                renderSlotsForSelectedDate();
+                showFeedback("success", `Priority accepted: ${ctx.slots.join(", ")} selected for your booking.`);
+                return;
+            }
+
+            try {
+                const res = await fetch(SCRIPT_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "setPrepPriority",
+                        id: ctx.bookingId,
+                        email: ctx.email,
+                        decision: "declined"
+                    })
+                });
+                const result = await res.json();
+                if (result.status !== "success") {
+                    showFeedback("error", result.message || "Could not release Clay Prep priority.");
+                    return;
+                }
+                dismissedModalKeys.add(ctx.modalKey);
+                document.getElementById("prep-priority-modal").classList.remove("open");
+                pendingPrepModalContext = null;
+                await initBookingPage();
+                showFeedback("success", `Clay Prep priority released. ${ctx.slots.join(", ")} are now open to the class.`);
+            } catch (err) {
+                console.error(err);
+                showFeedback("error", "Network error while releasing Clay Prep priority.");
+            }
         }
 
         function getMatchingClosures(dateStr) {
@@ -797,9 +1048,6 @@
                 closureBanner.style.display = "block";
             }
 
-            const nowHour = new Date().getHours();
-            const isToday = dateStr === new Date().toLocaleDateString("en-CA");
-
             const daySlots = (labConfig.schedule || []).filter(s =>
                 s.active &&
                 s.printer === SELECTED_PRINTER &&
@@ -810,6 +1058,10 @@
                 container.innerHTML = `<div class="field-hint">No active time slots configured for ${SELECTED_PRINTER} on ${dayName}.</div>`;
                 return;
             }
+
+            const priorityState = getClayPrepPriorityState(dateStr, daySlots);
+            const studentEmail = (document.getElementById("student-email").value || "").trim().toLowerCase();
+            const isEligibleForPriority = Boolean(studentEmail && priorityState.eligibleEmails.has(studentEmail));
 
             container.innerHTML = "";
 
@@ -824,20 +1076,22 @@
                 const capacity = parseInt(s.capacity, 10) || 1;
                 const remaining = Math.max(0, capacity - bookedCount);
                 const blockedByClosure = isSlotBlockedByClosure(s.slot, closures);
-                const blockedByPriority = (s.priorityHour !== null && s.priorityHour !== undefined && !isNaN(s.priorityHour))
-                    ? (isToday && nowHour < Number(s.priorityHour))
-                    : false;
+                const lockedBeforePrepBooked = priorityState.unbookedLockedPrintSlots.has(s.slot);
+                const heldByPrepPriority = priorityState.heldPrintSlots.has(s.slot) && !isEligibleForPriority;
 
-                const isDisabled = !isPrinterOnline() || blockedByClosure || blockedByPriority || remaining <= 0;
+                const isDisabled = !isPrinterOnline() || blockedByClosure || lockedBeforePrepBooked || heldByPrepPriority || remaining <= 0;
 
                 const card = document.createElement("div");
                 card.className = "slot-card" +
                     (isDisabled ? " disabled" : "") +
+                    (priorityState.heldPrintSlots.has(s.slot) && isEligibleForPriority ? " priority-eligible" : "") +
                     (selectedSlots.has(s.slot) ? " selected" : "");
 
                 let statusLabel = `${remaining} of ${capacity} open`;
                 if (blockedByClosure) statusLabel = "Blocked (Closure)";
-                else if (blockedByPriority) statusLabel = `Opens at ${s.priorityHour}:00`;
+                else if (lockedBeforePrepBooked) statusLabel = "Locked (Pending Clay Prep)";
+                else if (heldByPrepPriority) statusLabel = "Reserved (Clay Prep Priority)";
+                else if (priorityState.heldPrintSlots.has(s.slot) && isEligibleForPriority) statusLabel = "Clay Prep Priority Open";
                 else if (remaining <= 0) statusLabel = "Full";
 
                 card.innerHTML = `
@@ -1079,8 +1333,7 @@
 
             const matches = activeBookings.filter(b => {
                 const primaryEmail = (b.email || "").toString().toLowerCase().trim();
-                const groupText = (b.group || "").toString().toLowerCase();
-                const groupEmails = groupText.match(/\b[a-z0-9._%+-]+@uark\.edu\b/g) || [];
+                const groupEmails = extractEmails(b.group);
                 return primaryEmail === targetEmail || groupEmails.includes(targetEmail);
             });
 
@@ -1093,6 +1346,12 @@
                 const groupLine = b.group
                     ? `<div class="lookup-item-meta">Group: ${b.group}</div>`
                     : "";
+                const isPrep = (b.time || "").toLowerCase().includes("prep");
+                const isDeclined = (b.notes || "").includes("[PREP_PRIORITY_DECLINED]");
+                const priorityBtn = isPrep && !isDeclined
+                    ? `<button type="button" class="secondary-btn" onclick="openPriorityForBooking('${(b.date || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Priority Options</button>`
+                    : "";
+
                 return `
                     <div class="lookup-item">
                         <div>
@@ -1100,10 +1359,20 @@
                             <div class="lookup-item-meta">Booked by: ${b.name || "Unknown"} (${b.email || ""})</div>
                             ${groupLine}
                         </div>
-                        <button type="button" class="danger-btn" onclick="cancelBookingById('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${(b.time || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Cancel</button>
+                        <div class="lookup-actions">
+                            ${priorityBtn}
+                            <button type="button" class="danger-btn" onclick="cancelBookingById('${b.id}', '${(b.date || "").replace(/'/g, "\\'")}', '${(b.time || "").replace(/'/g, "\\'")}', '${targetEmail.replace(/'/g, "\\'")}')">Cancel</button>
+                        </div>
                     </div>
                 `;
             }).join("");
+        }
+
+        function openPriorityForBooking(dateStr, email) {
+            document.getElementById("booking-date").value = dateStr;
+            document.getElementById("student-email").value = email;
+            renderSlotsForSelectedDate();
+            maybeOpenPrepPriorityModal(true);
         }
 
         async function cancelBookingById(bookingId, date, time, targetEmail) {
